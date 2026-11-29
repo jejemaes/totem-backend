@@ -4,14 +4,14 @@ from django.test import TestCase
 from freezegun import freeze_time
 from parameterized import parameterized
 
-from account.models import AccountMovement, Invoice
+from account.models import AccountMovement, Expense
 from account.tests.test_api.common import PERMISSION_DENIED, CommonTestMixin
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from payment.models import Payment, PaymentMethod
 from user.access_rights import get_user_scopes
 
-INVOICE_ID1 = "01JV0000000000000000000001"
+EXPENSE_ID1 = "01JV0000000000000000000001"
 METHOD_BANK_ID = "01JW0000000000000000000002"
 PAYMENT_ID1 = "01JX0000000000000000000001"
 PAYMENT_ID2 = "01JX0000000000000000000002"
@@ -30,16 +30,16 @@ PAYMENT_SCOPES = ["totem.payment.create", "totem.payment.read", "totem.payment.u
 
 PAYMENT_FIELDS = [
     "id", "date", "amount", "currency_code", "direction", "state", "payment_method", "contact",
-    "reference", "target_type", "invoice", "done_date", "account_movement", "create_date", "update_date",
+    "reference", "target_type", "expense", "done_date", "account_movement", "create_date", "update_date",
 ]
 
 
 @freeze_time("2026-10-20 10:00:00")
 class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     """ `/payment/payments/`, under the scopes of `payment`. The routes of a
-    document's payments are tested with it (`account.tests.test_api.test_invoice_payments`).
+    document's payments are tested with it (`account.tests.test_api.test_expense_payments`).
 
-    The invoice is paid 10.00 by PAYMENT_ID1, done, with its movement booked;
+    The expense is paid 10.00 by PAYMENT_ID1, done, with its movement booked;
     PAYMENT_ID2 is a draft settling nothing.
 
     No access rules tests: no `BaseRule` is registered for `Payment`.
@@ -48,8 +48,8 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        cls.invoice = Invoice.objects.create(
-            id=INVOICE_ID1, name="Pipe-weed", date="2026-10-15", contact=cls.contact_tobold, account=cls.account_shire,
+        cls.expense = Expense.objects.create(
+            id=EXPENSE_ID1, name="Pipe-weed", date="2026-10-15", contact=cls.contact_tobold, account=cls.account_shire,
             amount_total=Decimal("100.00"),
         )
         cls.method_bank = PaymentMethod.objects.create(
@@ -58,12 +58,12 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         # Done, with the movement it booked: written as `PaymentService` would.
         movement = AccountMovement.objects.create(
             id=MOVEMENT_ID1, name="Payment", amount=Decimal("-10.00"), date="2026-10-16",
-            account=cls.account_shire, origin_type="invoice", invoice=cls.invoice,
+            account=cls.account_shire, origin_type="expense", expense=cls.expense,
         )
         Payment.objects.bulk_create([
             Payment(
                 id=PAYMENT_ID1, date="2026-10-16", amount=Decimal("10.00"), direction="outgoing",
-                state="done", payment_method=cls.method_bank, target_type="invoice", invoice=cls.invoice,
+                state="done", payment_method=cls.method_bank, target_type="expense", expense=cls.expense,
                 account_movement=movement,
             ),
             Payment(
@@ -71,8 +71,8 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
                 payment_method=cls.method_bank, contact=cls.contact_lobelia,
             ),
         ])
-        # Bulk-created: the invoice is told of its payment, 90.00 left to pay.
-        Invoice.objects.refresh_computed()
+        # Bulk-created: the expense is told of its payment, 90.00 left to pay.
+        Expense.objects.refresh_computed()
         cls.role.permissions = PAYMENT_SCOPES
         cls.role.rules = []
         cls.role.save()
@@ -104,7 +104,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     def test_list_fields_response(self):
         """The one-to-one to the movement, prefetched, caches the payment on the
         movement too: the list used to follow it back until a RecursionError."""
-        fields = "id,date,reference,contact,payment_method,direction,amount,currency_code,state,invoice,account_movement"
+        fields = "id,date,reference,contact,payment_method,direction,amount,currency_code,state,expense,account_movement"
         response = self.do_request("GET", self.url, params={"fields": fields, "ordering": "date"})
 
         self.assertEqual(response.status_code, 200)
@@ -115,9 +115,9 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
 
     @parameterized.expand(
         [
-            ("of an invoice", {"target_type": "invoice"}, [PAYMENT_ID1]),
+            ("of an expense", {"target_type": "expense"}, [PAYMENT_ID1]),
             ("of no document", {"target_type": "null"}, [PAYMENT_ID2]),
-            ("the invoice", {"invoice": INVOICE_ID1}, [PAYMENT_ID1]),
+            ("the expense", {"expense": EXPENSE_ID1}, [PAYMENT_ID1]),
             ("incoming", {"direction": "incoming"}, [PAYMENT_ID2]),
         ]
     )
@@ -203,16 +203,16 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     @parameterized.expand(
         [
             ("settling nothing", {}, 201, None),
-            ("settling the invoice", {"target_type": "invoice", "invoice": INVOICE_ID1}, 201, None),
+            ("settling the expense", {"target_type": "expense", "expense": EXPENSE_ID1}, 201, None),
             ("no amount", {"amount": None}, 422, "amount"),
             ("a zero amount", {"amount": "0"}, 422, "amount"),
             ("an unknown state", {"state": "lost"}, 422, "state"),
             ("an unknown method", {"payment_method": METHOD_UNKNOWN_ID}, 422, "payment_method"),
-            ("an invoice without target type", {"invoice": INVOICE_ID1}, 422, "invoice"),
-            # The rules of the invoice apply here too: 90.00 is left to pay.
+            ("an expense without target type", {"expense": EXPENSE_ID1}, 422, "expense"),
+            # The rules of the expense apply here too: 90.00 is left to pay.
             (
-                "beyond what the invoice is due",
-                {"state": "done", "amount": "90.01", "target_type": "invoice", "invoice": INVOICE_ID1},
+                "beyond what the expense is due",
+                {"state": "done", "amount": "90.01", "target_type": "expense", "expense": EXPENSE_ID1},
                 422, "amount",
             ),
         ]
@@ -228,12 +228,12 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     def test_create_response(self):
         response = self.do_request(
             "POST", self.url,
-            data={**self.payload_create, "state": "done", "target_type": "invoice", "invoice": INVOICE_ID1},
+            data={**self.payload_create, "state": "done", "target_type": "expense", "expense": EXPENSE_ID1},
         )
 
         self.assertEqual(response.status_code, 201, response.json())
         payment = Payment.objects.get(pk=response.json()["id"])
-        # Done on an invoice: its movement is booked, and read back.
+        # Done on an expense: its movement is booked, and read back.
         self.assertIsNotNone(payment.account_movement_id)
         self.assert_api_format(response.json(), payment)
 
@@ -243,7 +243,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("create", ["totem.payment.create"], 201),
             ("the other scopes", ["totem.payment.read", "totem.payment.update", "totem.payment.delete"], 403),
             # The scope of the document does not open the generic route.
-            ("the invoice's", ["totem.invoice.update"], 403),
+            ("the expense's", ["totem.expense.update"], 403),
         ]
     )
     def test_create_user_access_rights(self, label, permissions, status_code):
@@ -261,7 +261,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("no scope", [], 403),
             ("create", ["totem.payment.create"], 201),
             ("the other scopes", ["totem.payment.read", "totem.payment.update", "totem.payment.delete"], 403),
-            ("the invoice's", ["totem.invoice.update"], 403),
+            ("the expense's", ["totem.expense.update"], 403),
         ]
     )
     def test_create_apikey_access_rights(self, label, permissions, status_code):
@@ -299,7 +299,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("a zero amount", {"amount": "0"}, 422, "amount"),
             ("an unknown method", {"payment_method": METHOD_UNKNOWN_ID}, 422, "payment_method"),
             # Its own 10.00 is due again once rewritten: 100.00 at most.
-            ("beyond what the invoice is due", {"amount": "100.01"}, 422, "amount"),
+            ("beyond what the expense is due", {"amount": "100.01"}, 422, "amount"),
             # A booked movement is the payment's: its amount follows, not refused.
             ("a new amount", {"amount": "25.00"}, 200, None),
         ]
@@ -332,7 +332,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("no scope", [], 403),
             ("update", ["totem.payment.update"], 200),
             ("the other scopes", ["totem.payment.create", "totem.payment.read", "totem.payment.delete"], 403),
-            ("the invoice's", ["totem.invoice.update"], 403),
+            ("the expense's", ["totem.expense.update"], 403),
         ]
     )
     def test_update_user_access_rights(self, label, permissions, status_code):
@@ -350,7 +350,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("no scope", [], 403),
             ("update", ["totem.payment.update"], 200),
             ("the other scopes", ["totem.payment.create", "totem.payment.read", "totem.payment.delete"], 403),
-            ("the invoice's", ["totem.invoice.update"], 403),
+            ("the expense's", ["totem.expense.update"], 403),
         ]
     )
     def test_update_apikey_access_rights(self, label, permissions, status_code):
@@ -385,7 +385,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("no scope", [], 403),
             ("delete", ["totem.payment.delete"], 204),
             ("the other scopes", ["totem.payment.create", "totem.payment.read", "totem.payment.update"], 403),
-            ("the invoice's", ["totem.invoice.update"], 403),
+            ("the expense's", ["totem.expense.update"], 403),
         ]
     )
     def test_delete_user_access_rights(self, label, permissions, status_code):
@@ -404,7 +404,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("no scope", [], 403),
             ("delete", ["totem.payment.delete"], 204),
             ("the other scopes", ["totem.payment.create", "totem.payment.read", "totem.payment.update"], 403),
-            ("the invoice's", ["totem.invoice.update"], 403),
+            ("the expense's", ["totem.expense.update"], 403),
         ]
     )
     def test_delete_apikey_access_rights(self, label, permissions, status_code):
@@ -436,11 +436,11 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
                 self.assertEqual(api_data[name], getattr(obj, name))
         self.assertEqual(Decimal(api_data["amount"]), obj.amount)
         self.assertEqual(api_data["payment_method"]["id"], obj.payment_method_id)
-        invoice = obj.invoice
+        expense = obj.expense
         self.assertEqual(
-            api_data["invoice"],
-            {"id": invoice.pk, "number": invoice.number, "name": invoice.name, "reference": invoice.reference}
-            if invoice else None,
+            api_data["expense"],
+            {"id": expense.pk, "number": expense.number, "name": expense.name, "reference": expense.reference}
+            if expense else None,
         )
         self.assertEqual(api_data["contact"]["id"] if api_data["contact"] else None, obj.contact_id)
         movement = obj.account_movement

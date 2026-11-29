@@ -30,28 +30,28 @@ PAYMENT_FIELDS = [
 # `done` and paid to the document's contact, so neither `state` nor `contact`.
 DOCUMENT_PAYMENT_FIELDS = ["date", "amount", "currency_code", "direction", "payment_method", "reference"]
 # What it settles: the target type, and one foreign key per type.
-PAYMENT_TARGET_FIELDS = ["target_type", "invoice"]
+PAYMENT_TARGET_FIELDS = ["target_type", "expense"]
 
 
 class PaymentAccountMovementSchema(ModelSchema):
     """The movement a payment booked. Its own schema rather than one of
     `account.schemas`, which imports this app's to register the payments of an
-    invoice: the import would go round."""
+    expense: the import would go round."""
 
     class Meta:
         model = AccountMovement
         fields = ["id", "name", "amount", "date"]
 
 
-class PaymentInvoiceTargetSchema(ModelSchema):
-    """The invoice a payment settles, as `InvoiceDisplayNameSchema` reads it --
+class PaymentExpenseTargetSchema(ModelSchema):
+    """The expense a payment settles, as `ExpenseDisplayNameSchema` reads it --
     the same fields, which `account` tests. Declared here rather than imported:
-    `account.schemas` imports this app's to register the payments of an invoice,
+    `account.schemas` imports this app's to register the payments of an expense,
     so the import would go round. Only the model its foreign key points at is
     known here."""
 
     class Meta:
-        model = Payment._meta.get_field("invoice").related_model
+        model = Payment._meta.get_field("expense").related_model
         fields = ["id", "number", "name", "reference"]
 
 
@@ -61,7 +61,7 @@ class PaymentSchema(ModelSchema):
     account_movement: Optional[PaymentAccountMovementSchema] = None
     # The document settled, as its display name. A schema rather than a bare pk,
     # so that the response loads it, instead of fetching it from a coroutine.
-    invoice: Optional[PaymentInvoiceTargetSchema] = None
+    expense: Optional[PaymentExpenseTargetSchema] = None
 
     class Meta:
         model = Payment
@@ -169,13 +169,13 @@ class PaymentFilterSchema(FilterSchema):
         None,
         q="target_type",
         title="Target Type",
-        description="Comma-separated target types (`invoice`), `null` for the payments settling no document.",
+        description="Comma-separated target types (`expense`), `null` for the payments settling no document.",
     )
-    invoice: MultiValue(str, allow_null=False) = Field(
+    expense: MultiValue(str, allow_null=False) = Field(
         None,
-        q="invoice__id",
-        title="Invoice",
-        description="Comma-separated identifiers of the invoices settled.",
+        q="expense__id",
+        title="Expense",
+        description="Comma-separated identifiers of the expenses settled.",
     )
     date_from: Optional[date] = Field(
         None,

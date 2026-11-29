@@ -1,6 +1,6 @@
-"""Schemas for `account.Invoice`.
+"""Schemas for `account.Expense`.
 
-`InvoiceCreateSchema` carries an actual uploaded file, as `DocumentCreateSchema`:
+`ExpenseCreateSchema` carries an actual uploaded file, as `DocumentCreateSchema`:
 the controller accepts `multipart/form-data` and declares the file as a
 parameter of its own.
 """
@@ -14,7 +14,7 @@ from pydantic import Field, field_validator
 from contact.schemas import ContactDisplayNameSchema
 from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
-from account.models import Invoice
+from account.models import Expense
 
 from .account_categories import AccountCategoryDisplayNameSchema
 from .accounts import AccountDisplayNameSchema
@@ -23,26 +23,26 @@ from .accounts import AccountDisplayNameSchema
 # API Schemas
 # ----------------------------------------------------
 
-INVOICE_FIELDS = ["name", "reference", "date", "due_date", "contact", "account", "category", "description", "amount_total", "currency_code"]
+EXPENSE_FIELDS = ["name", "reference", "date", "due_date", "contact", "account", "category", "description", "amount_total", "currency_code"]
 
 
-class InvoiceDisplayNameSchema(ModelSchema):
+class ExpenseDisplayNameSchema(ModelSchema):
     class Meta:
-        model = Invoice
+        model = Expense
         fields = ["id", "number", "name", "reference"]
 
 
-class InvoiceSchema(ModelSchema):
+class ExpenseSchema(ModelSchema):
     contact: Optional[ContactDisplayNameSchema] = None
     account: Optional[AccountDisplayNameSchema] = None
     category: Optional[AccountCategoryDisplayNameSchema] = None
 
     class Meta:
-        model = Invoice
+        model = Expense
         fields = [
             "id",
             "number",
-            *INVOICE_FIELDS,
+            *EXPENSE_FIELDS,
             "file_content",
             "file_mimetype",
             "amount_paid",
@@ -61,36 +61,36 @@ class InvoiceSchema(ModelSchema):
         if value == "":
             return None
         if isinstance(value, str) and not value.startswith("/"):
-            return Invoice._meta.get_field(info.field_name).storage.url(value)
+            return Expense._meta.get_field(info.field_name).storage.url(value)
         return value
 
 
-class InvoiceCreateSchema(ModelSchema):
+class ExpenseCreateSchema(ModelSchema):
     # The generated field would be a `str`, which cannot carry bytes; see
     # `MediaCreateSchema.content`.
     file_content: Optional[UploadedFile] = None
 
     class Meta:
-        model = Invoice
-        fields = [*INVOICE_FIELDS, "file_content"]
+        model = Expense
+        fields = [*EXPENSE_FIELDS, "file_content"]
         optional_fields = ["name", "reference", "due_date", "category", "description", "currency_code", "file_content"]
 
 
-class InvoiceCreateFormSchema(ModelSchema):
+class ExpenseCreateFormSchema(ModelSchema):
     """The form fields of a creation, sent as `multipart/form-data` beside the
-    `file_content` part: `InvoiceCreateSchema` without the file (see
-    `InvoiceController`)."""
+    `file_content` part: `ExpenseCreateSchema` without the file (see
+    `ExpenseController`)."""
 
     class Meta:
-        model = Invoice
-        fields = INVOICE_FIELDS
+        model = Expense
+        fields = EXPENSE_FIELDS
         optional_fields = ["name", "reference", "due_date", "category", "description", "currency_code"]
 
 
-class InvoiceUpdateSchema(ModelSchema):
+class ExpenseUpdateSchema(ModelSchema):
     class Meta:
-        model = Invoice
-        fields = INVOICE_FIELDS
+        model = Expense
+        fields = EXPENSE_FIELDS
         optional_fields = "__all__"
 
 
@@ -104,7 +104,7 @@ class InvoiceUpdateSchema(ModelSchema):
 # ----------------------------------------------------
 
 
-class InvoiceFilterSchema(FilterSchema):
+class ExpenseFilterSchema(FilterSchema):
     contact: MultiValue(str, allow_null=False) = Field(
         None,
         q="contact__id",
@@ -121,7 +121,7 @@ class InvoiceFilterSchema(FilterSchema):
         None,
         q="category__id",
         title="Default Category",
-        description="Comma-separated identifiers of the categories, `null` for the invoices without one.",
+        description="Comma-separated identifiers of the categories, `null` for the expenses without one.",
     )
     payment_status: MultiValue(str, allow_null=False) = Field(
         None,
@@ -133,13 +133,13 @@ class InvoiceFilterSchema(FilterSchema):
         None,
         q="date__gte",
         title="From",
-        description="Invoices on or after this date.",
+        description="Expenses on or after this date.",
     )
     date_to: Optional[date] = Field(
         None,
         q="date__lte",
         title="To",
-        description="Invoices on or before this date.",
+        description="Expenses on or before this date.",
     )
     search: Optional[str] = Field(
         None,

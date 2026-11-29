@@ -8,22 +8,22 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('account', '0005_invoice'),
+        ('account', '0005_expense'),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='invoice',
+            model_name='expense',
             name='amount_paid',
-            field=core.orm.fields.ComputedField(blank=True, editable=False, help_text='Sum of the done payments of the invoice.', null=True, output_field=models.DecimalField(decimal_places=2, max_digits=19), stored=True, verbose_name='Amount Paid'),
+            field=core.orm.fields.ComputedField(blank=True, editable=False, help_text='Sum of the done payments of the expense.', null=True, output_field=models.DecimalField(decimal_places=2, max_digits=19), stored=True, verbose_name='Amount Paid'),
         ),
         migrations.AddField(
-            model_name='invoice',
+            model_name='expense',
             name='amount_residual',
             field=models.GeneratedField(db_persist=True, expression=django.db.models.expressions.CombinedExpression(models.F('amount_total'), '-', models.F('amount_paid')), help_text='Total amount minus the amount paid.', null=True, output_field=models.DecimalField(decimal_places=2, max_digits=19), verbose_name='Amount Due'),
         ),
         migrations.AddField(
-            model_name='invoice',
+            model_name='expense',
             name='payment_status',
             field=models.GeneratedField(db_persist=True, expression=models.Case(models.When(models.Q(('amount_paid__isnull', True), ('amount_paid__lte', 0), _connector='OR'), then=models.Value('not_paid')), models.When(amount_paid__gte=models.F('amount_total'), then=models.Value('paid')), default=models.Value('partially_paid')), null=True, output_field=models.CharField(choices=[('not_paid', 'Not Paid'), ('partially_paid', 'Partially Paid'), ('paid', 'Paid')], max_length=16), verbose_name='Payment Status'),
         ),

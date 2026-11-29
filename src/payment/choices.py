@@ -21,6 +21,6 @@ class PaymentDirection(models.TextChoices):
 class PaymentTargetType(models.TextChoices):
     """The kind of document a payment settles. One foreign key per kind on
     `Payment`, which the `payment_target` constraint ties to this value; an order
-    and a receipt will join the invoice."""
+    and a receipt will join the expense."""
 
-    INVOICE = "invoice", "Invoice"
+    EXPENSE = "expense", "Expense"

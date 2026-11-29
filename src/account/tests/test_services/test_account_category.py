@@ -262,7 +262,7 @@ class AccountCategoryServiceTest(AccountMovementServiceCommonMixin, ServiceTestC
     @parameterized.expand(
         [
             # `AccountMovement.category` is SET_NULL: the movements stay, uncategorized.
-            # `Invoice.category` too: one UPDATE more, even when no invoice has it.
+            # `Expense.category` too: one UPDATE more, even when no expense has it.
             ("a category in use", {"id": CATEGORY_GENERAL_ID}, 14, 1, [MOVEMENT_BREAKFAST_ID]),
             ("several", {"account__isnull": False}, 14, 2, [MOVEMENT_PIPEWEED_ID]),
             ("nothing matches", {"name": "Lembas"}, 5, 0, []),

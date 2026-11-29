@@ -11,7 +11,7 @@ from account.models import AccountMovement
 
 from .account_categories import AccountCategoryDisplayNameSchema
 from .accounts import AccountDisplayNameSchema
-from .invoices import InvoiceDisplayNameSchema
+from .expenses import ExpenseDisplayNameSchema
 
 # ----------------------------------------------------
 # API Schemas
@@ -24,11 +24,11 @@ class AccountMovementSchema(ModelSchema):
     account: Optional[AccountDisplayNameSchema] = None
     category: Optional[AccountCategoryDisplayNameSchema] = None
     contact: Optional[ContactDisplayNameSchema] = None
-    invoice: Optional[InvoiceDisplayNameSchema] = None
+    expense: Optional[ExpenseDisplayNameSchema] = None
 
     class Meta:
         model = AccountMovement
-        fields = ["id", "account", *MOVEMENT_FIELDS, "origin_type", "invoice", "create_date", "update_date"]
+        fields = ["id", "account", *MOVEMENT_FIELDS, "origin_type", "expense", "create_date", "update_date"]
         optional_fields = "__all__"
 
 
@@ -51,7 +51,7 @@ class AccountMovementUpdateSchema(ModelSchema):
 # to re-check the scope of its category. Delete it and create it on the right one.
 # No display name schema: nothing relates to a movement but a payment, which
 # renders it with a schema of its own (`PaymentAccountMovementSchema`).
-# No `origin_type` nor `invoice` in any write schema: a movement with an origin is
+# No `origin_type` nor `expense` in any write schema: a movement with an origin is
 # booked by its document (a payment), never by hand.
 
 # ----------------------------------------------------
@@ -84,14 +84,14 @@ class AccountMovementFilterSchema(FilterSchema):
         None,
         q="origin_type",
         title="Origin Type",
-        description="Comma-separated origin types (`invoice`), `null` for the "
+        description="Comma-separated origin types (`expense`), `null` for the "
         "movements entered by hand.",
     )
-    invoice: MultiValue(str) = Field(
+    expense: MultiValue(str) = Field(
         None,
-        q="invoice__id",
-        title="Invoice",
-        description="Comma-separated identifiers of the invoices the movements were booked from.",
+        q="expense__id",
+        title="Expense",
+        description="Comma-separated identifiers of the expenses the movements were booked from.",
     )
     date_from: Optional[date] = Field(
         None,

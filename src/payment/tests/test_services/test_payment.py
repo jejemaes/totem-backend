@@ -6,7 +6,7 @@ from django.test import TestCase
 from freezegun import freeze_time
 from parameterized import parameterized
 
-from account.models import Invoice
+from account.models import Expense
 from core.services.exceptions import ServiceValidationMultiError
 from core.testing import ServiceTestCaseMixin
 from payment.models import Payment
@@ -14,10 +14,10 @@ from payment.schemas import PaymentCreateSchema, PaymentUpdateSchema
 from payment.services import PaymentService
 from payment.services.mixins import payment_target_registry
 
-from account.services import InvoiceService
+from account.services import ExpenseService
 from account.tests.test_services.common_account import ACCOUNT_SHIRE_ID
 from account.tests.test_services.common_account_movement import NOW
-from account.tests.test_services.common_invoice import INVOICE_PIPEWEED_ID
+from account.tests.test_services.common_expense import EXPENSE_PIPEWEED_ID
 from payment.tests.test_services.common_payment import (
     METHOD_BANK_ID,
     METHOD_PIGEON_ID,
@@ -34,8 +34,8 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
     """ `PaymentService`, whatever the document: the target and its constraint,
     the movement it books, the date a payment is done, the states that can be
     deleted. The rules of a
-    kind of document are its service's: an invoice's are tested in `account`
-    (`test_invoice_payment`).
+    kind of document are its service's: an expense's are tested in `account`
+    (`test_expense_payment`).
 
     No access rules tests: no `BaseRule` is registered for `Payment`.
     """
@@ -56,8 +56,8 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
     # Target registry
     # ------------------------------------------
 
-    def test_invoice_is_settled_by_its_service(self):
-        self.assertIs(payment_target_registry["invoice"], InvoiceService)
+    def test_expense_is_settled_by_its_service(self):
+        self.assertIs(payment_target_registry["expense"], ExpenseService)
 
     # ------------------------------------------
     # Create
@@ -68,16 +68,16 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
             # Settling no document: no movement, even done.
             ("a draft", {}, "draft", None, None),
             ("done, settling nothing", {"state": "done"}, "done", NOW_DATETIME, None),
-            # Settling an invoice, done: the movement the invoice describes.
+            # Settling an expense, done: the movement the expense describes.
             (
-                "done, settling an invoice",
-                {"state": "done", "target_type": "invoice", "invoice": INVOICE_PIPEWEED_ID},
+                "done, settling an expense",
+                {"state": "done", "target_type": "expense", "expense": EXPENSE_PIPEWEED_ID},
                 "done", NOW_DATETIME, ACCOUNT_SHIRE_ID,
             ),
             # Not done: nothing paid yet, nothing booked.
             (
-                "pending, settling an invoice",
-                {"state": "pending", "target_type": "invoice", "invoice": INVOICE_PIPEWEED_ID},
+                "pending, settling an expense",
+                {"state": "pending", "target_type": "expense", "expense": EXPENSE_PIPEWEED_ID},
                 "pending", None, None,
             ),
         ]
@@ -91,23 +91,23 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
             payment.account_movement.account_id if payment.account_movement else None, movement_account_pk
         )
         paid = "30.00" if movement_account_pk else "0.00"
-        self.assertEqual(Invoice.objects.get(pk=INVOICE_PIPEWEED_ID).amount_paid, Decimal(paid))
+        self.assertEqual(Expense.objects.get(pk=EXPENSE_PIPEWEED_ID).amount_paid, Decimal(paid))
 
     @parameterized.expand(
         [
-            ("an invoice without target type", {"invoice": INVOICE_PIPEWEED_ID}, ["invoice"]),
-            ("a target type without invoice", {"target_type": "invoice"}, ["invoice"]),
+            ("an expense without target type", {"expense": EXPENSE_PIPEWEED_ID}, ["expense"]),
+            ("a target type without expense", {"target_type": "expense"}, ["expense"]),
             ("a zero amount", {"amount": "0"}, ["amount"]),
             ("an inactive method", {"payment_method": METHOD_PIGEON_ID}, ["payment_method"]),
-            # The rules of the invoice, told by its service: see `test_invoice_payment`.
+            # The rules of the expense, told by its service: see `test_expense_payment`.
             (
-                "an incoming payment of an invoice",
-                {"direction": "incoming", "target_type": "invoice", "invoice": INVOICE_PIPEWEED_ID},
+                "an incoming payment of an expense",
+                {"direction": "incoming", "target_type": "expense", "expense": EXPENSE_PIPEWEED_ID},
                 ["direction"],
             ),
             (
-                "beyond what the invoice is due",
-                {"state": "done", "amount": "100.01", "target_type": "invoice", "invoice": INVOICE_PIPEWEED_ID},
+                "beyond what the expense is due",
+                {"state": "done", "amount": "100.01", "target_type": "expense", "expense": EXPENSE_PIPEWEED_ID},
                 ["amount"],
             ),
         ]
@@ -130,7 +130,7 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
         [
             ("unknown method", {"payment_method": METHOD_UNKNOWN_ID}, "payment_method"),
             ("unknown contact", {"contact": "01JK0000000000000000000099"}, "contact"),
-            ("unknown invoice", {"target_type": "invoice", "invoice": "01JV0000000000000000000099"}, "invoice"),
+            ("unknown expense", {"target_type": "expense", "expense": "01JV0000000000000000000099"}, "expense"),
         ]
     )
     def test_create_relations(self, label, extra, error_key):
@@ -167,9 +167,9 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
 
     @parameterized.expand(
         [
-            ("no filter", {}, ["draft", "done", "invoice"]),
-            ("done", {"state": "done"}, ["done", "invoice"]),
-            ("of an invoice", {"invoice": INVOICE_PIPEWEED_ID}, ["invoice"]),
+            ("no filter", {}, ["draft", "done", "expense"]),
+            ("done", {"state": "done"}, ["done", "expense"]),
+            ("of an expense", {"expense": EXPENSE_PIPEWEED_ID}, ["expense"]),
             ("settling nothing", {"target_type__isnull": True}, ["draft", "done"]),
         ]
     )
@@ -182,8 +182,8 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
 
     @parameterized.expand(
         [
-            ("by amount", ["amount"], ["done", "invoice", "draft"]),
-            ("by date, descending", ["-date"], ["invoice", "done", "draft"]),
+            ("by amount", ["amount"], ["done", "expense", "draft"]),
+            ("by date, descending", ["-date"], ["expense", "done", "draft"]),
         ]
     )
     def test_read_ordering(self, label, ordering, expected):
@@ -208,7 +208,7 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
         ]
     )
     def test_update(self, label, state, payload, movement_amount):
-        [payment] = self._create(state=state, target_type="invoice", invoice=INVOICE_PIPEWEED_ID)
+        [payment] = self._create(state=state, target_type="expense", expense=EXPENSE_PIPEWEED_ID)
 
         count, queryset = async_to_sync(self.service.update)({"id": payment.pk}, PaymentUpdateSchema(**payload))
 
@@ -216,7 +216,7 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
         payment = Payment.objects.select_related("account_movement").get(pk=payment.pk)
         self.assertEqual(payment.account_movement.amount if payment.account_movement else None, movement_amount)
         self.assertEqual(
-            Invoice.objects.get(pk=INVOICE_PIPEWEED_ID).amount_paid, -(movement_amount or Decimal("0"))
+            Expense.objects.get(pk=EXPENSE_PIPEWEED_ID).amount_paid, -(movement_amount or Decimal("0"))
         )
 
     def test_update_partial(self):
@@ -230,7 +230,7 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
     @parameterized.expand(
         [
             ("a zero amount", {"amount": "0"}, ["amount"]),
-            ("an invoice without target type", {"invoice": INVOICE_PIPEWEED_ID}, ["invoice"]),
+            ("an expense without target type", {"expense": EXPENSE_PIPEWEED_ID}, ["expense"]),
             ("an inactive method", {"payment_method": METHOD_PIGEON_ID}, ["payment_method"]),
         ]
     )
@@ -308,7 +308,7 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
         and a done one of 20.00 on 2026-10-10 paying Pipe-weed: their pks by name."""
         [draft] = self._create(date="2026-10-08")
         [done] = self._create(date="2026-10-09", amount="10.00", state="done")
-        [invoice] = self._create(
-            amount="20.00", state="done", target_type="invoice", invoice=INVOICE_PIPEWEED_ID
+        [expense] = self._create(
+            amount="20.00", state="done", target_type="expense", expense=EXPENSE_PIPEWEED_ID
         )
-        return {"draft": draft.pk, "done": done.pk, "invoice": invoice.pk}
+        return {"draft": draft.pk, "done": done.pk, "expense": expense.pk}

@@ -5,7 +5,7 @@ from django.db import connection, models, transaction
 from django.db.models import Case, F, Q, Sum, Value, When
 from django.utils import timezone
 
-from account.choices import InvoicePaymentStatus
+from account.choices import ExpensePaymentStatus
 from base.choices import CurrencyCode
 from base.files.storages import PrivateMediaFileSystemStorage
 from base.models.mixins import CleanupFileModelMixin, CleanupFileQuerysetMixin
@@ -13,14 +13,14 @@ from core.orm.fields import ComputedField, ComputedQuerySetMixin, ULIDField
 
 from .account import amount_field
 
-INVOICE_NUMBER_PREFIX = "INV"
+EXPENSE_NUMBER_PREFIX = "EXP"
 # Any constant: the key of the advisory lock serializing the numbering.
-INVOICE_NUMBER_LOCK = 0x494E56  # "INV"
+EXPENSE_NUMBER_LOCK = 0x455850  # "EXP"
 
 
-def assign_invoice_numbers(invoices):
-    """Give the invoices without one the next numbers of the year of their date:
-    `INV/2026/00001`, `INV/2026/00002`...
+def assign_expense_numbers(expenses):
+    """Give the expenses without one the next numbers of the year of their date:
+    `EXP/2026/00001`, `EXP/2026/00002`...
 
     Under a transaction-level advisory lock, so two concurrent creations cannot
     read the same last number; the caller holds a transaction, and the lock is
@@ -28,40 +28,40 @@ def assign_invoice_numbers(invoices):
     restarts every year, and a sequence per year would have to be created on
     the fly. The unique constraint on `number` stays the guard.
     """
-    pending = [i for i in invoices if not i.number]
+    pending = [i for i in expenses if not i.number]
     if not pending:
         return
     with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [INVOICE_NUMBER_LOCK])
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [EXPENSE_NUMBER_LOCK])
 
     by_year = defaultdict(list)
-    date_field = Invoice._meta.get_field("date")
-    for invoice in pending:
+    date_field = Expense._meta.get_field("date")
+    for expense in pending:
         # `to_python`: an instance built from input may still hold the string
         # the ORM would only parse on INSERT.
-        by_year[date_field.to_python(invoice.date).year].append(invoice)
-    for year, year_invoices in by_year.items():
-        prefix = f"{INVOICE_NUMBER_PREFIX}/{year}/"
+        by_year[date_field.to_python(expense.date).year].append(expense)
+    for year, year_expenses in by_year.items():
+        prefix = f"{EXPENSE_NUMBER_PREFIX}/{year}/"
         # Zero-padded, so the greatest string is the greatest number.
         last = (
-            Invoice.objects.filter(number__startswith=prefix)
+            Expense.objects.filter(number__startswith=prefix)
             .order_by("-number")
             .values_list("number", flat=True)
             .first()
         )
         sequence = int(last.removeprefix(prefix)) if last else 0
-        for invoice in year_invoices:
+        for expense in year_expenses:
             sequence += 1
-            invoice.number = f"{prefix}{sequence:05d}"
+            expense.number = f"{prefix}{sequence:05d}"
 
 
-class InvoiceQuerySet(CleanupFileQuerysetMixin, ComputedQuerySetMixin, models.QuerySet):
+class ExpenseQuerySet(CleanupFileQuerysetMixin, ComputedQuerySetMixin, models.QuerySet):
 
     def bulk_create(self, objs, *args, **kwargs):
         # Here rather than in the service: the number must be unique whoever
-        # creates the invoice. Atomic, so the lock lasts until the INSERT.
+        # creates the expense. Atomic, so the lock lasts until the INSERT.
         with transaction.atomic(using=self.db):
-            assign_invoice_numbers(objs)
+            assign_expense_numbers(objs)
             return super().bulk_create(objs, *args, **kwargs)
 
     def update(self, **kwargs):
@@ -70,8 +70,9 @@ class InvoiceQuerySet(CleanupFileQuerysetMixin, ComputedQuerySetMixin, models.Qu
         return super().update(**kwargs)
 
 
-class Invoice(CleanupFileModelMixin, models.Model):
-    """A supplier invoice: what we owe a contact, booked on one of our accounts.
+class Expense(CleanupFileModelMixin, models.Model):
+    """An expense: what we owe a supplier (its invoice, a receipt...), booked on one of
+    our accounts.
 
     Paid by the payments of the `payment` app targeting it; this model only reads
     them, through `payments`, the reverse accessor that app declares. The file is
@@ -84,41 +85,41 @@ class Invoice(CleanupFileModelMixin, models.Model):
         "Number",
         max_length=32,
         editable=False,
-        help_text="Internal number, assigned at creation: INV/<year>/<sequence>.",
+        help_text="Internal number, assigned at creation: EXP/<year>/<sequence>.",
     )
     name = models.CharField(
         "Name", max_length=255, null=True, blank=True,
-        help_text="A label of the user's own, describing the invoice.",
+        help_text="A label of the user's own, describing the expense.",
     )
     reference = models.CharField(
         "Reference", max_length=100, null=True, blank=True,
-        help_text="The number the supplier gave the invoice.",
+        help_text="The number of the supplier's own invoice or receipt.",
     )
     date = models.DateField("Date", db_index=True)
     due_date = models.DateField("Due Date", null=True, blank=True)
     contact = models.ForeignKey(
         "contact.Contact",
         verbose_name="Contact",
-        related_name="invoices",
-        # Not `SET_NULL` as on a movement: an invoice without its supplier
+        related_name="expenses",
+        # Not `SET_NULL` as on a movement: an expense without its supplier
         # means nothing.
         on_delete=models.PROTECT,
-        help_text="The supplier who issued the invoice.",
+        help_text="The supplier the expense is owed to.",
     )
     account = models.ForeignKey(
         "account.Account",
         verbose_name="Account",
-        related_name="invoices",
+        related_name="expenses",
         on_delete=models.PROTECT,
         help_text="The account its payments are booked on.",
     )
     category = models.ForeignKey(
         "account.AccountCategory",
         verbose_name="Default Category",
-        related_name="invoices",
+        related_name="expenses",
         null=True,
         blank=True,
-        # As on a movement: a deleted category leaves the invoice uncategorized.
+        # As on a movement: a deleted category leaves the expense uncategorized.
         on_delete=models.SET_NULL,
         help_text="The category of the movements its payments book; editable on each movement.",
     )
@@ -131,7 +132,7 @@ class Invoice(CleanupFileModelMixin, models.Model):
         "File",
         # Private: served through a signed URL, as `Document.file`.
         storage=PrivateMediaFileSystemStorage(),
-        upload_to="account/invoice/%Y/%m",
+        upload_to="account/expense/%Y/%m",
         max_length=256,
         null=True,
         blank=True,
@@ -152,7 +153,7 @@ class Invoice(CleanupFileModelMixin, models.Model):
         ),
         depends_on=["payments", "payments__amount", "payments__state"],
         stored=True,
-        help_text="Sum of the done payments of the invoice.",
+        help_text="Sum of the done payments of the expense.",
     )
     # Both read their own row only: generated columns, recomputed by PostgreSQL
     # in the very UPDATE refreshing `amount_paid`.
@@ -166,12 +167,12 @@ class Invoice(CleanupFileModelMixin, models.Model):
     )
     payment_status = ComputedField(
         "Payment Status",
-        output_field=models.CharField(max_length=16, choices=InvoicePaymentStatus.choices),
+        output_field=models.CharField(max_length=16, choices=ExpensePaymentStatus.choices),
         annotation_method=lambda: Case(
             # NULL is the value of a row not refreshed yet: nothing paid.
-            When(Q(amount_paid__isnull=True) | Q(amount_paid__lte=0), then=Value(InvoicePaymentStatus.NOT_PAID)),
-            When(amount_paid__gte=F("amount_total"), then=Value(InvoicePaymentStatus.PAID)),
-            default=Value(InvoicePaymentStatus.PARTIALLY_PAID),
+            When(Q(amount_paid__isnull=True) | Q(amount_paid__lte=0), then=Value(ExpensePaymentStatus.NOT_PAID)),
+            When(amount_paid__gte=F("amount_total"), then=Value(ExpensePaymentStatus.PAID)),
+            default=Value(ExpensePaymentStatus.PARTIALLY_PAID),
         ),
         depends_on=["amount_total", "amount_paid"],
         stored=True,
@@ -180,21 +181,21 @@ class Invoice(CleanupFileModelMixin, models.Model):
     create_date = models.DateTimeField("Create Date", auto_now_add=True)
     update_date = models.DateTimeField("Update Date", auto_now=True)
 
-    objects = InvoiceQuerySet.as_manager()
+    objects = ExpenseQuerySet.as_manager()
 
     class Meta:
-        verbose_name = "Invoice"
-        verbose_name_plural = "Invoices"
+        verbose_name = "Expense"
+        verbose_name_plural = "Expenses"
         constraints = [
             # Named rather than `unique=True`, as `Account.code`.
             models.UniqueConstraint(
                 fields=["number"],
-                name="unique_invoice_number",
-                violation_error_message="An invoice with that number already exists.",
+                name="unique_expense_number",
+                violation_error_message="An expense with that number already exists.",
             ),
             models.CheckConstraint(
                 condition=Q(amount_total__gt=0),
-                name="invoice_amount_total_positive",
+                name="expense_amount_total_positive",
                 violation_error_message="The total amount must be positive.",
             ),
         ]
@@ -206,5 +207,5 @@ class Invoice(CleanupFileModelMixin, models.Model):
         # The admin writes through `save()`, not through the QuerySet.
         with transaction.atomic():
             if self._state.adding:
-                assign_invoice_numbers([self])
+                assign_expense_numbers([self])
             super().save(*args, **kwargs)

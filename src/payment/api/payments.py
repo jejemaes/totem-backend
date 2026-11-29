@@ -22,7 +22,7 @@ class PaymentController(
     its `done` payments only: here any state, and a payment settling no
     document. The rules are the same either way -- those of `PaymentService`,
     and of the document's service when the payment settles one -- so a payment
-    of an invoice written here still obeys the invoice.
+    of an expense written here still obeys the expense.
     """
 
     api = api_v1
