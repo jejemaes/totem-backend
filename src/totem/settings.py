@@ -173,6 +173,10 @@ DATABASE_ROUTERS = ["core.db.routers.TenantRouter"]
 # Unset: that API does not exist.
 SAAS_API_KEY = env("SAAS_API_KEY")
 
+# Key of the CBE API, looking up companies by their VAT number. Unset: None, and
+# no lookup. `env()` answers "" for an unset variable, hence the `or None`.
+VAT_CBEAPI_KEY = env("VAT_CBEAPI_KEY") or None
+
 
 # Cache
 # Each key is prefixed by the database of the current tenant (see
