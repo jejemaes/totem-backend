@@ -94,13 +94,13 @@ class Payment(models.Model):
         blank=True,
         help_text="The kind of document the payment settles; empty for none.",
     )
-    invoice = models.ForeignKey(
-        "account.Invoice",
-        verbose_name="Invoice",
+    expense = models.ForeignKey(
+        "account.Expense",
+        verbose_name="Expense",
         related_name="payments",
         null=True,
         blank=True,
-        # A paid invoice stays: its payments would lose what they settled.
+        # A paid expense stays: its payments would lose what they settled.
         on_delete=models.PROTECT,
     )
 
@@ -132,8 +132,8 @@ class Payment(models.Model):
             # One branch per target type, extended with each new one.
             models.CheckConstraint(
                 condition=(
-                    Q(target_type__isnull=True, invoice__isnull=True)
-                    | Q(target_type=PaymentTargetType.INVOICE, invoice__isnull=False)
+                    Q(target_type__isnull=True, expense__isnull=True)
+                    | Q(target_type=PaymentTargetType.EXPENSE, expense__isnull=False)
                 ),
                 name="payment_target",
                 violation_error_message="The document of the payment does not match its target type.",

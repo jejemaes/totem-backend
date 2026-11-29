@@ -19,13 +19,13 @@ from account.tests.test_services.common_account_movement import (
     MOVEMENT_BREAKFAST_ID,
     NOW,
 )
-from account.tests.test_services.common_invoice import InvoiceServiceCommonMixin
+from account.tests.test_services.common_expense import ExpenseServiceCommonMixin
 
 MOVEMENT_BOOKED_ID = "01JM0000000000000000000010"
 
 
 @freeze_time(NOW)
-class AccountMovementOriginServiceTest(InvoiceServiceCommonMixin, ServiceTestCaseMixin, TestCase):
+class AccountMovementOriginServiceTest(ExpenseServiceCommonMixin, ServiceTestCaseMixin, TestCase):
     """ A movement booked from a document (`origin_type` set): the document owns
     its amount, date and reference, refused on update, and the movement itself,
     refused on delete; the rest is edited as on any movement.
@@ -36,11 +36,11 @@ class AccountMovementOriginServiceTest(InvoiceServiceCommonMixin, ServiceTestCas
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        # As a payment of the Pipe-weed invoice books it.
+        # As a payment of the Pipe-weed expense books it.
         cls.movement_booked = AccountMovement.objects.create(
             id=MOVEMENT_BOOKED_ID, account=cls.account_shire, amount=Decimal("-30.00"),
-            name="Payment TRF-1 - INV/2026/00001", date=LEDGER_DATE, reference="INV/2026/00001",
-            contact=cls.contact_tobold, origin_type="invoice", invoice=cls.invoice_pipeweed,
+            name="Payment TRF-1 - EXP/2026/00001", date=LEDGER_DATE, reference="EXP/2026/00001",
+            contact=cls.contact_tobold, origin_type="expense", expense=cls.expense_pipeweed,
         )
 
     def setUp(self):
@@ -71,8 +71,8 @@ class AccountMovementOriginServiceTest(InvoiceServiceCommonMixin, ServiceTestCas
             self.assertEqual(getattr(movement, name), value)
         # What the document owns is untouched.
         self.assertEqual(
-            (movement.amount, movement.date, movement.reference, movement.origin_type, movement.invoice_id),
-            (Decimal("-30.00"), LEDGER_DATE, "INV/2026/00001", "invoice", self.invoice_pipeweed.pk),
+            (movement.amount, movement.date, movement.reference, movement.origin_type, movement.expense_id),
+            (Decimal("-30.00"), LEDGER_DATE, "EXP/2026/00001", "expense", self.expense_pipeweed.pk),
         )
 
     @parameterized.expand(
@@ -95,7 +95,7 @@ class AccountMovementOriginServiceTest(InvoiceServiceCommonMixin, ServiceTestCas
         movement = AccountMovement.objects.get(pk=MOVEMENT_BOOKED_ID)
         self.assertEqual(
             (movement.name, movement.amount, movement.date, movement.reference),
-            ("Payment TRF-1 - INV/2026/00001", Decimal("-30.00"), LEDGER_DATE, "INV/2026/00001"),
+            ("Payment TRF-1 - EXP/2026/00001", Decimal("-30.00"), LEDGER_DATE, "EXP/2026/00001"),
         )
 
     def test_update_a_manual_movement(self):

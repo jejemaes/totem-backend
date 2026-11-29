@@ -3,43 +3,43 @@ from decimal import Decimal
 from django.test import TestCase
 from parameterized import parameterized
 
-from account.models import Invoice
+from account.models import Expense
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from user.access_rights import get_user_scopes
 
-from .common import INVOICE_SCOPES, MOVEMENT_SCOPES, PERMISSION_DENIED, CommonTestMixin
+from .common import EXPENSE_SCOPES, MOVEMENT_SCOPES, PERMISSION_DENIED, CommonTestMixin
 
-INVOICE_ID1 = "01JV0000000000000000000001"
-INVOICE_ID2 = "01JV0000000000000000000002"
+EXPENSE_ID1 = "01JV0000000000000000000001"
+EXPENSE_ID2 = "01JV0000000000000000000002"
 
 
-class InvoiceDisplayNameAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
-    """ The pipe-weed of Tobold, named by the user (INVOICE_ID1), and an invoice
-    of Lobelia's without a name (INVOICE_ID2).
+class ExpenseDisplayNameAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
+    """ The pipe-weed of Tobold, named by the user (EXPENSE_ID1), and an expense
+    of Lobelia's without a name (EXPENSE_ID2).
 
-    No access rules tests: no `BaseRule` is registered for `Invoice`.
+    No access rules tests: no `BaseRule` is registered for `Expense`.
     """
 
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        Invoice.objects.bulk_create([
-            Invoice(
-                id=INVOICE_ID1, name="Pipe-weed", reference="OLD-TOBY-7", date="2026-10-15",
+        Expense.objects.bulk_create([
+            Expense(
+                id=EXPENSE_ID1, name="Pipe-weed", reference="OLD-TOBY-7", date="2026-10-15",
                 contact=cls.contact_tobold, account=cls.account_shire, amount_total=Decimal("100.00"),
             ),
-            Invoice(
-                id=INVOICE_ID2, date="2026-09-01", contact=cls.contact_lobelia,
+            Expense(
+                id=EXPENSE_ID2, date="2026-09-01", contact=cls.contact_lobelia,
                 account=cls.account_bree, amount_total=Decimal("40.00"),
             ),
         ])
-        cls.role.permissions = INVOICE_SCOPES
+        cls.role.permissions = EXPENSE_SCOPES
         cls.role.rules = []
         cls.role.save()
 
-        cls.url = "/api/v1/accounting/invoices/display-name/"
-        cls.ids = f"{INVOICE_ID2},{INVOICE_ID1}"
+        cls.url = "/api/v1/accounting/expenses/display-name/"
+        cls.ids = f"{EXPENSE_ID2},{EXPENSE_ID1}"
 
     # ------------------------------------------
     # Display Name
@@ -48,14 +48,14 @@ class InvoiceDisplayNameAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     @parameterized.expand(
         [
             # The order asked is the order returned.
-            ({"id": f"{INVOICE_ID2},{INVOICE_ID1}"}, 200, [INVOICE_ID2, INVOICE_ID1]),
-            ({"id": f"{INVOICE_ID1},{INVOICE_ID2}"}, 200, [INVOICE_ID1, INVOICE_ID2]),
+            ({"id": f"{EXPENSE_ID2},{EXPENSE_ID1}"}, 200, [EXPENSE_ID2, EXPENSE_ID1]),
+            ({"id": f"{EXPENSE_ID1},{EXPENSE_ID2}"}, 200, [EXPENSE_ID1, EXPENSE_ID2]),
             # An unknown id is absent, not an error.
-            ({"id": f"{INVOICE_ID1},01JV0000000000000000000099"}, 200, [INVOICE_ID1]),
+            ({"id": f"{EXPENSE_ID1},01JV0000000000000000000099"}, 200, [EXPENSE_ID1]),
             ({"id": ""}, 200, []),
             # A missing or malformed id is the client's mistake.
             ({}, 422, None),
-            ({"id": f"{INVOICE_ID1},old-toby"}, 422, None),
+            ({"id": f"{EXPENSE_ID1},old-toby"}, 422, None),
         ]
     )
     def test_display_name_request(self, params, status_code, expected_pks):
@@ -73,13 +73,13 @@ class InvoiceDisplayNameAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()), 2)
         for item in response.json():
-            self.assert_api_format(item, Invoice.objects.get(pk=item["id"]))
+            self.assert_api_format(item, Expense.objects.get(pk=item["id"]))
 
     @parameterized.expand(
         [
             ([], 403),
-            (["totem.invoice.read"], 200),
-            (["totem.invoice.create", "totem.invoice.update", "totem.invoice.delete"], 403),
+            (["totem.expense.read"], 200),
+            (["totem.expense.create", "totem.expense.update", "totem.expense.delete"], 403),
             (MOVEMENT_SCOPES, 403),
         ]
     )
@@ -96,8 +96,8 @@ class InvoiceDisplayNameAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     @parameterized.expand(
         [
             ([], 403),
-            (["totem.invoice.read"], 200),
-            (["totem.invoice.create", "totem.invoice.update", "totem.invoice.delete"], 403),
+            (["totem.expense.read"], 200),
+            (["totem.expense.create", "totem.expense.update", "totem.expense.delete"], 403),
             (MOVEMENT_SCOPES, 403),
         ]
     )

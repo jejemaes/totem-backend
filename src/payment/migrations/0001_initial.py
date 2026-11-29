@@ -12,7 +12,7 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ('account', '0006_invoice_paid_amounts'),
+        ('account', '0006_expense_paid_amounts'),
         ('contact', '0003_contact_company'),
     ]
 
@@ -45,18 +45,18 @@ class Migration(migrations.Migration):
                 ('state', models.CharField(choices=[('draft', 'Draft'), ('pending', 'Pending'), ('cancelled', 'Cancelled'), ('done', 'Done')], default='draft', max_length=16, verbose_name='State')),
                 ('done_date', models.DateTimeField(blank=True, editable=False, help_text='When the payment was marked done; empty while it is not.', null=True, verbose_name='Done Date')),
                 ('reference', models.CharField(blank=True, max_length=100, null=True, verbose_name='Reference')),
-                ('target_type', models.CharField(blank=True, choices=[('invoice', 'Invoice')], help_text='The kind of document the payment settles; empty for none.', max_length=16, null=True, verbose_name='Target Type')),
+                ('target_type', models.CharField(blank=True, choices=[('expense', 'Expense')], help_text='The kind of document the payment settles; empty for none.', max_length=16, null=True, verbose_name='Target Type')),
                 ('create_date', models.DateTimeField(auto_now_add=True, verbose_name='Create Date')),
                 ('update_date', models.DateTimeField(auto_now=True, verbose_name='Update Date')),
                 ('account_movement', models.OneToOneField(blank=True, editable=False, help_text='The movement the payment booked, while it is done and settles a document.', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='payment', to='account.accountmovement', verbose_name='Account Movement')),
                 ('contact', models.ForeignKey(blank=True, help_text='Who is paid, or who pays.', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='payments', to='contact.contact', verbose_name='Contact')),
-                ('invoice', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='payments', to='account.invoice', verbose_name='Invoice')),
+                ('expense', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='payments', to='account.expense', verbose_name='Expense')),
                 ('payment_method', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='payments', to='payment.paymentmethod', verbose_name='Payment Method')),
             ],
             options={
                 'verbose_name': 'Payment',
                 'verbose_name_plural': 'Payments',
-                'constraints': [models.CheckConstraint(condition=models.Q(('amount__gt', 0)), name='payment_amount_positive', violation_error_message='The amount must be positive.'), models.CheckConstraint(condition=models.Q(models.Q(('invoice__isnull', True), ('target_type__isnull', True)), models.Q(('invoice__isnull', False), ('target_type', 'invoice')), _connector='OR'), name='payment_target', violation_error_message='The document of the payment does not match its target type.')],
+                'constraints': [models.CheckConstraint(condition=models.Q(('amount__gt', 0)), name='payment_amount_positive', violation_error_message='The amount must be positive.'), models.CheckConstraint(condition=models.Q(models.Q(('expense__isnull', True), ('target_type__isnull', True)), models.Q(('expense__isnull', False), ('target_type', 'expense')), _connector='OR'), name='payment_target', violation_error_message='The document of the payment does not match its target type.')],
             },
         ),
     ]

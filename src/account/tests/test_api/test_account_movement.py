@@ -5,7 +5,7 @@ from django.utils.dateparse import parse_date, parse_datetime
 from freezegun import freeze_time
 from parameterized import parameterized
 
-from account.models import Account, AccountMovement, Invoice
+from account.models import Account, AccountMovement, Expense
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from user.access_rights import get_user_scopes
@@ -42,7 +42,7 @@ MOVEMENT_FIELDS = [
     "category",
     "contact",
     "origin_type",
-    "invoice",
+    "expense",
     "create_date",
     "update_date",
 ]
@@ -565,11 +565,11 @@ class AccountMovementAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         ]
     )
     def test_update_booked_movement(self, label, data, status_code, error_field):
-        # Booked from an invoice: its amount, date and reference are the invoice's.
-        invoice = Invoice.objects.create(
+        # Booked from an expense: its amount, date and reference are the expense's.
+        expense = Expense.objects.create(
             date="2026-10-15", contact=self.contact_tobold, account=self.account_shire, amount_total=Decimal("100"),
         )
-        AccountMovement.objects.filter(pk=MOVEMENT_ID3).update(origin_type="invoice", invoice=invoice)
+        AccountMovement.objects.filter(pk=MOVEMENT_ID3).update(origin_type="expense", expense=expense)
 
         response = self.do_request("PATCH", self.url_detail, data=data)
 
@@ -730,11 +730,11 @@ class AccountMovementAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         # tested in `payment`.
         if "origin_type" in fields:
             self.assertEqual(api_data["origin_type"], obj.origin_type)
-        if "invoice" in fields:
-            if obj.invoice is None:
-                self.assertIsNone(api_data["invoice"])
+        if "expense" in fields:
+            if obj.expense is None:
+                self.assertIsNone(api_data["expense"])
             else:
-                self.assertEqual(api_data["invoice"]["id"], obj.invoice_id)
+                self.assertEqual(api_data["expense"]["id"], obj.expense_id)
         if "date" in fields:
             self.assertEqual(parse_date(api_data["date"]), obj.date)
         for date_field in ("create_date", "update_date"):

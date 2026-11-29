@@ -344,7 +344,7 @@ class ContactServiceTest(ContactServiceCommonMixin, ServiceTestCaseMixin, TestCa
 
     @parameterized.expand(
         [
-            # The collector also reads the invoices (PROTECT) and the payments
+            # The collector also reads the expenses (PROTECT) and the payments
             # (SET_NULL) of the contact.
             ("a person with tags", {"id": CONTACT_SAM_ID}, 11, 1, {}),
             # `Contact.parent` is SET_NULL: its persons stay, in no company.

@@ -10,7 +10,7 @@ register_permission("totem.paymentmethod.update", "Update Payment Methods", is_p
 register_permission("totem.paymentmethod.delete", "Delete Payment Methods", is_public=True)
 
 # `/payment/payments/`. The routes of a document's payments hold the scopes of
-# that document instead (`totem.invoice.update` for an invoice): none of these
+# that document instead (`totem.expense.update` for an expense): none of these
 # opens them.
 register_permission("totem.payment.create", "Create Payments", is_public=True)
 register_permission("totem.payment.read", "Read Payments", is_public=True)

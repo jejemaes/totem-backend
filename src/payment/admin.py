@@ -15,7 +15,7 @@ class PaymentAdmin(admin.ModelAdmin):
     """Read-only: a payment written through `save()` would not book, rewrite or
     delete its account movement, which only `PaymentService` keeps in step."""
 
-    list_display = ("date", "amount", "currency_code", "direction", "state", "payment_method", "contact", "invoice")
+    list_display = ("date", "amount", "currency_code", "direction", "state", "payment_method", "contact", "expense")
     list_filter = ("state", "direction", "payment_method", "target_type")
     search_fields = ("reference",)
     date_hierarchy = "date"

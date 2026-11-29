@@ -6,7 +6,7 @@ from django.test.client import MULTIPART_CONTENT
 from freezegun import freeze_time
 from parameterized import parameterized
 
-from account.models import Invoice
+from account.models import Expense
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin, MediaRootTestMixin
 from document.tests.images import pdf_bytes
@@ -18,16 +18,16 @@ from .common import (
     CATEGORY_BREE_ID,
     CATEGORY_SHIRE_ID,
     CONTACT_TOBOLD_ID,
-    INVOICE_SCOPES,
+    EXPENSE_SCOPES,
     MOVEMENT_SCOPES,
     PERMISSION_DENIED,
     CommonTestMixin,
 )
 
-INVOICE_ID1 = "01JV0000000000000000000001"
-INVOICE_ID2 = "01JV0000000000000000000002"
+EXPENSE_ID1 = "01JV0000000000000000000001"
+EXPENSE_ID2 = "01JV0000000000000000000002"
 
-INVOICE_FIELDS = [
+EXPENSE_FIELDS = [
     "id", "number", "name", "reference", "date", "due_date", "contact", "account", "category", "description",
     "amount_total", "currency_code", "file_content", "file_mimetype", "amount_paid",
     "amount_residual", "payment_status", "create_date", "update_date",
@@ -35,32 +35,32 @@ INVOICE_FIELDS = [
 
 
 @freeze_time("2026-10-20 10:00:00")
-class InvoiceAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, TestCase):
-    """ `/accounting/invoices/`: the multipart creation, the list and its filters,
-    the scopes. The payments of an invoice are tested in `payment`.
+class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, TestCase):
+    """ `/accounting/expenses/`: the multipart creation, the list and its filters,
+    the scopes. The payments of an expense are tested in `payment`.
 
-    No access rules tests: no `BaseRule` is registered for `Invoice`.
+    No access rules tests: no `BaseRule` is registered for `Expense`.
     """
 
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        cls.invoice_pipeweed, cls.invoice_ale = Invoice.objects.bulk_create([
-            Invoice(
-                id=INVOICE_ID1, name="Pipe-weed", reference="OLD-TOBY-7", date="2026-10-15", contact=cls.contact_tobold,
+        cls.expense_pipeweed, cls.expense_ale = Expense.objects.bulk_create([
+            Expense(
+                id=EXPENSE_ID1, name="Pipe-weed", reference="OLD-TOBY-7", date="2026-10-15", contact=cls.contact_tobold,
                 account=cls.account_shire, category=cls.category_shire, amount_total=Decimal("100.00"),
             ),
-            Invoice(
-                id=INVOICE_ID2, date="2026-09-01", contact=cls.contact_lobelia,
+            Expense(
+                id=EXPENSE_ID2, date="2026-09-01", contact=cls.contact_lobelia,
                 account=cls.account_bree, amount_total=Decimal("40.00"), currency_code="USD",
             ),
         ])
-        Invoice.objects.refresh_computed()
-        cls.role.permissions = INVOICE_SCOPES
+        Expense.objects.refresh_computed()
+        cls.role.permissions = EXPENSE_SCOPES
         cls.role.rules = []
         cls.role.save()
-        cls.url = "/api/v1/accounting/invoices/"
-        cls.url_detail = f"/api/v1/accounting/invoices/{INVOICE_ID1}/"
+        cls.url = "/api/v1/accounting/expenses/"
+        cls.url_detail = f"/api/v1/accounting/expenses/{EXPENSE_ID1}/"
 
     payload_create = {
         "date": "2026-10-18",
@@ -82,21 +82,21 @@ class InvoiceAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         self.assertEqual(response.status_code, 200)
         results = response.json()["results"]
         # Newest first.
-        self.assertEqual([item["id"] for item in results], [INVOICE_ID1, INVOICE_ID2])
+        self.assertEqual([item["id"] for item in results], [EXPENSE_ID1, EXPENSE_ID2])
         # Read back: the bulk-created instance holds no paid amounts.
-        self.assert_api_format(results[0], Invoice.objects.get(pk=INVOICE_ID1))
+        self.assert_api_format(results[0], Expense.objects.get(pk=EXPENSE_ID1))
 
     @parameterized.expand(
         [
-            ("not paid", {"payment_status": "not_paid"}, [INVOICE_ID1, INVOICE_ID2]),
+            ("not paid", {"payment_status": "not_paid"}, [EXPENSE_ID1, EXPENSE_ID2]),
             ("paid", {"payment_status": "paid"}, []),
-            ("account", {"account": ACCOUNT_ID1}, [INVOICE_ID1]),
-            ("category", {"category": CATEGORY_SHIRE_ID}, [INVOICE_ID1]),
-            ("no category", {"category": "null"}, [INVOICE_ID2]),
-            ("from", {"date_from": "2026-10-01"}, [INVOICE_ID1]),
-            ("search the number", {"search": "00002"}, [INVOICE_ID2]),
-            ("search the reference", {"search": "toby"}, [INVOICE_ID1]),
-            ("search the name", {"search": "weed"}, [INVOICE_ID1]),
+            ("account", {"account": ACCOUNT_ID1}, [EXPENSE_ID1]),
+            ("category", {"category": CATEGORY_SHIRE_ID}, [EXPENSE_ID1]),
+            ("no category", {"category": "null"}, [EXPENSE_ID2]),
+            ("from", {"date_from": "2026-10-01"}, [EXPENSE_ID1]),
+            ("search the number", {"search": "00002"}, [EXPENSE_ID2]),
+            ("search the reference", {"search": "toby"}, [EXPENSE_ID1]),
+            ("search the name", {"search": "weed"}, [EXPENSE_ID1]),
         ]
     )
     def test_list_filters(self, label, params, expected_pks):
@@ -108,8 +108,8 @@ class InvoiceAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
     @parameterized.expand(
         [
             ("no scope", [], 403),
-            ("read", ["totem.invoice.read"], 200),
-            ("the other scopes", ["totem.invoice.create", "totem.invoice.update", "totem.invoice.delete"], 403),
+            ("read", ["totem.expense.read"], 200),
+            ("the other scopes", ["totem.expense.create", "totem.expense.update", "totem.expense.delete"], 403),
             ("another resource", MOVEMENT_SCOPES, 403),
         ]
     )
@@ -134,18 +134,18 @@ class InvoiceAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         )
 
         self.assertEqual(response.status_code, 201, response.json())
-        invoice = Invoice.objects.get(pk=response.json()["id"])
-        self.assertEqual(invoice.number, "INV/2026/00003")
-        self.assertEqual(invoice.file_mimetype, "application/pdf")
-        self.assertTrue(invoice.file_content.name.startswith("account/invoice/2026/10/"))
-        self.assert_api_format(response.json(), invoice)
+        expense = Expense.objects.get(pk=response.json()["id"])
+        self.assertEqual(expense.number, "EXP/2026/00003")
+        self.assertEqual(expense.file_mimetype, "application/pdf")
+        self.assertTrue(expense.file_content.name.startswith("account/expense/2026/10/"))
+        self.assert_api_format(response.json(), expense)
 
     @parameterized.expand(
         [
             ("a text file", {"file_content": SimpleUploadedFile("bill.txt", b"owed")}, ["file", "file_content"]),
             ("a negative total", {"amount_total": "-3"}, ["form", "amount_total"]),
             ("no contact", {"contact": ""}, ["form", "contact"]),
-            # The invoice is on SHIRE.
+            # The expense is on SHIRE.
             ("a category of another account", {"category": CATEGORY_BREE_ID}, ["form", "category"]),
         ]
     )
@@ -158,13 +158,13 @@ class InvoiceAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         self.assertEqual(response.status_code, 422, response.json())
         self.assertEqual([detail["loc"][0] for detail in response.json()["detail"]], [loc[0]])
         self.assertEqual([detail["loc"][-1] for detail in response.json()["detail"]], [loc[-1]])
-        self.assertEqual(Invoice.objects.count(), 2)
+        self.assertEqual(Expense.objects.count(), 2)
 
     @parameterized.expand(
         [
             ("no scope", [], 403),
-            ("create", ["totem.invoice.create"], 201),
-            ("the other scopes", ["totem.invoice.read", "totem.invoice.update", "totem.invoice.delete"], 403),
+            ("create", ["totem.expense.create"], 201),
+            ("the other scopes", ["totem.expense.read", "totem.expense.update", "totem.expense.delete"], 403),
         ]
     )
     def test_create_user_access_rights(self, label, permissions, status_code):
@@ -183,9 +183,9 @@ class InvoiceAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         response = self.do_request("PATCH", self.url_detail, data={"amount_total": "80.00"})
 
         self.assertEqual(response.status_code, 200, response.json())
-        invoice = Invoice.objects.get(pk=INVOICE_ID1)
-        self.assertEqual((invoice.amount_total, invoice.amount_residual), (Decimal("80.00"), Decimal("80.00")))
-        self.assert_api_format(response.json(), invoice)
+        expense = Expense.objects.get(pk=EXPENSE_ID1)
+        self.assertEqual((expense.amount_total, expense.amount_residual), (Decimal("80.00"), Decimal("80.00")))
+        self.assert_api_format(response.json(), expense)
 
     @parameterized.expand(
         [
@@ -199,8 +199,8 @@ class InvoiceAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
 
         self.assertEqual(response.status_code, 422, response.json())
         self.assertEqual([detail["loc"][-1] for detail in response.json()["detail"]], ["category"])
-        invoice = Invoice.objects.get(pk=INVOICE_ID1)
-        self.assertEqual((invoice.account_id, invoice.category_id), (ACCOUNT_ID1, CATEGORY_SHIRE_ID))
+        expense = Expense.objects.get(pk=EXPENSE_ID1)
+        self.assertEqual((expense.account_id, expense.category_id), (ACCOUNT_ID1, CATEGORY_SHIRE_ID))
 
     # ------------------------------------------
     # Utils
@@ -214,7 +214,7 @@ class InvoiceAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         return self.do_api_request(url, method, token, data=data, params=params or {}, **extra)
 
     def assert_api_format(self, api_data, obj, fields=None):
-        fields = fields or INVOICE_FIELDS
+        fields = fields or EXPENSE_FIELDS
 
         for name in ("id", "number", "name", "reference", "description", "currency_code", "file_mimetype", "payment_status"):
             self.assertEqual(api_data[name], getattr(obj, name))

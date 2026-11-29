@@ -31,7 +31,7 @@ from account.models import (
     Budget,
     BudgetLine,
     BudgetPosition,
-    Invoice,
+    Expense,
 )
 from account.schemas import (
     AccountCategoryCreateSchema,
@@ -46,8 +46,8 @@ from account.schemas import (
     BudgetPositionCreateSchema,
     BudgetPositionUpdateSchema,
     BudgetUpdateSchema,
-    InvoiceCreateSchema,
-    InvoiceUpdateSchema,
+    ExpenseCreateSchema,
+    ExpenseUpdateSchema,
 )
 
 
@@ -163,28 +163,28 @@ class AccountMovementService(
         return queryset
 
 
-class InvoiceService(
+class ExpenseService(
     PaymentTargetServiceMixin,
-    CreateMixin[InvoiceCreateSchema],
+    CreateMixin[ExpenseCreateSchema],
     ReadMixin,
     GroupByMixin,
-    UpdateMixin[InvoiceUpdateSchema],
+    UpdateMixin[ExpenseUpdateSchema],
     DeleteMixin,
-    ServiceBase[Invoice],
+    ServiceBase[Expense],
 ):
-    """`number` is assigned by `InvoiceQuerySet.bulk_create`; `file_mimetype` is
+    """`number` is assigned by `ExpenseQuerySet.bulk_create`; `file_mimetype` is
     derived from the uploaded file by `_create_preprocess_values`, as for a
-    document. The paid amounts follow the payments targeting the invoice.
+    document. The paid amounts follow the payments targeting the expense.
 
-    The payments of an invoice are registered, changed and deleted from here
-    (`PaymentTargetServiceMixin`), and their rules are those of a supplier
-    invoice: paid by outgoing payments in its currency, never beyond what is due.
+    The payments of an expense are registered, changed and deleted from here
+    (`PaymentTargetServiceMixin`), and their rules are those of an expense: paid
+    by outgoing payments in its currency, never beyond what is due.
 
-    Deleting an invoice with payments or movements is refused by their `PROTECT`
+    Deleting an expense with payments or movements is refused by their `PROTECT`
     foreign keys, reported as a validation error.
     """
 
-    # A scanned invoice can be a large PDF, as a document.
+    # A scanned expense can be a large PDF, as a document.
     MAX_UPLOAD_SIZE = 20 * 1024 * 1024
 
     group_by_dimensions = {
@@ -214,7 +214,7 @@ class InvoiceService(
 
         # The rule of the movements its payments book, which take this category:
         # one of another account would be refused there. Checked when either
-        # side changes, the other one read from the invoice.
+        # side changes, the other one read from the expense.
         if "category" in data or "account" in data:
             if "category" in data:
                 category = data["category"]
@@ -231,7 +231,7 @@ class InvoiceService(
             try:
                 validate_upload(upload, self.MAX_UPLOAD_SIZE, key="file_content")
                 # Narrower than the floor of `validate_upload`: what a viewer of
-                # invoices can show.
+                # expenses can show.
                 mimetype = mimetypes.guess_type(upload.name or "")[0] or ""
                 if mimetype != "application/pdf" and not mimetype.startswith("image/"):
                     raise self.ValidationError("The file must be a PDF or an image.", key="file_content")
@@ -244,12 +244,12 @@ class InvoiceService(
 
     # Payments
 
-    payment_target_type = PaymentTargetType.INVOICE
-    payment_target_field = "invoice"
+    payment_target_type = PaymentTargetType.EXPENSE
+    payment_target_field = "expense"
 
     @classmethod
     def _payment_default_values(cls, target):
-        # A supplier invoice: we pay it, in its currency, to its supplier.
+        # An expense: we pay it, in its currency, to its supplier.
         return {
             "direction": PaymentDirection.OUTGOING,
             "currency_code": target.currency_code,
@@ -260,25 +260,25 @@ class InvoiceService(
     def _payment_validate(cls, target, values, instance):
         error = cls.ValidationError({})
         if values["direction"] != PaymentDirection.OUTGOING:
-            error.add_message("An invoice is paid by an outgoing payment.", key="direction")
+            error.add_message("An expense is paid by an outgoing payment.", key="direction")
         if values["currency_code"] != target.currency_code:
             error.add_message(
-                f"The invoice is in {target.currency_code}, the payment in {values['currency_code']}.",
+                f"The expense is in {target.currency_code}, the payment in {values['currency_code']}.",
                 key="currency_code",
             )
         # A done payment cannot pay more than what is due. Its own share, if it
-        # already counted towards the invoice, is due again once rewritten.
+        # already counted towards the expense, is due again once rewritten.
         amount = values["amount"]
         if values["state"] == PaymentState.DONE and amount is not None and target.amount_residual is not None:
             due = target.amount_residual
             if (
                 instance is not None
                 and instance.state == PaymentState.DONE
-                and instance.invoice_id == target.pk
+                and instance.expense_id == target.pk
             ):
                 due += instance.amount
             if amount > due:
-                error.add_message(f"The amount exceeds what is due on the invoice ({due}).", key="amount")
+                error.add_message(f"The amount exceeds what is due on the expense ({due}).", key="amount")
         if error:
             raise error
 
@@ -291,8 +291,8 @@ class InvoiceService(
             # The default: the movement's own once booked, see
             # `PaymentService.movement_initial_fields`.
             "category_id": target.category_id,
-            "origin_type": MovementOriginType.INVOICE,
-            "invoice_id": target.pk,
+            "origin_type": MovementOriginType.EXPENSE,
+            "expense_id": target.pk,
         }
 
     def _create_preprocess_values(self, internal_data):

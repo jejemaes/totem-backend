@@ -73,15 +73,15 @@ class AccountMovement(models.Model):
         blank=True,
         help_text="The kind of document the movement was booked from; empty when entered by hand.",
     )
-    invoice = models.ForeignKey(
-        "account.Invoice",
-        verbose_name="Invoice",
+    expense = models.ForeignKey(
+        "account.Expense",
+        verbose_name="Expense",
         related_name="account_movements",
         null=True,
         blank=True,
-        # The ledger keeps what was paid: an invoice with movements stays.
+        # The ledger keeps what was paid: an expense with movements stays.
         on_delete=models.PROTECT,
-        help_text="The invoice whose payment booked the movement.",
+        help_text="The expense whose payment booked the movement.",
     )
 
     create_date = models.DateTimeField("Create Date", auto_now_add=True)
@@ -106,8 +106,8 @@ class AccountMovement(models.Model):
             # One branch per origin type, extended with each new one.
             models.CheckConstraint(
                 condition=(
-                    models.Q(origin_type__isnull=True, invoice__isnull=True)
-                    | models.Q(origin_type=MovementOriginType.INVOICE, invoice__isnull=False)
+                    models.Q(origin_type__isnull=True, expense__isnull=True)
+                    | models.Q(origin_type=MovementOriginType.EXPENSE, expense__isnull=False)
                 ),
                 name="account_movement_origin",
                 violation_error_message="The origin of the movement does not match its origin type.",
