@@ -1,6 +1,9 @@
 from typing import List, Optional
 
-from pydantic import Field
+from ninja import Schema
+from pydantic import Field, field_validator
+from stdnum.be import vat as stdnum_be_vat
+from stdnum.exceptions import ValidationError as StdnumValidationError
 from ulid import ULID
 
 from base.schemas import CountryDisplayNameSchema
@@ -91,6 +94,39 @@ class ContactUpdateSchema(ModelSchema):
             "tags",
         ]
         optional_fields = "__all__"
+
+
+# ----------------------------------------------------
+# Company Lookup Schemas
+# ----------------------------------------------------
+
+
+class CompanyVatPathParam(Schema):
+    vat: str = Field(
+        ...,
+        description="Belgian VAT number, with or without the `BE` prefix, dots or spaces.",
+    )
+
+    @field_validator("vat")
+    @classmethod
+    def validate_vat(cls, value):
+        # Checked here, check digits included, so that a typo is a 422 and never
+        # costs a call to the register. The register is Belgian: so is the number.
+        try:
+            return stdnum_be_vat.validate(value)
+        except StdnumValidationError as exc:
+            # `ValueError`, which pydantic reports as a validation error: the
+            # error of stdnum is not one.
+            raise ValueError("Not a valid Belgian VAT number.") from exc
+
+
+class CompanySearchQuery(Schema):
+    search: str = Field(
+        ...,
+        min_length=2,
+        title="Search Term",
+        description="Search term in the name of the company.",
+    )
 
 
 # ----------------------------------------------------
