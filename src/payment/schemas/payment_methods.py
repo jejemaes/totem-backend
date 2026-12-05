@@ -2,10 +2,10 @@ from typing import Optional
 
 from pydantic import Field, field_validator
 
+from base.validators import compact_iban
 from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from payment.models import PaymentMethod
-from payment.models.payment_method import compact_iban
 
 # ----------------------------------------------------
 # API Schemas

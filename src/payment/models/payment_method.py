@@ -1,48 +1,13 @@
-from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q
-from stdnum import iban as stdnum_iban
-from stdnum.exceptions import (
-    InvalidChecksum,
-    InvalidComponent,
-    InvalidLength,
-    ValidationError as StdnumValidationError,
-)
 
+# `validate_iban` is re-exported on purpose: `0001_initial` names it by this path.
+from base.validators import IBAN_PATTERN, compact_iban, validate_iban  # noqa: F401
 from core.orm.fields import ULIDField
 from payment.choices import PaymentMethodType
 
 PAYMENT_METHOD_CODE_PATTERN = r"^[A-Z0-9_-]{1,50}$"
-# The electronic form of an IBAN, the one stored: a country, two check digits, the
-# bank account; upper case, no space.
-IBAN_PATTERN = r"^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$"
-
-
-def compact_iban(value):
-    """The electronic form of an IBAN as typed, with spaces or in lower case;
-    None for a blank one. Whatever it is: `validate_iban` judges it."""
-    if value is None or not value.strip():
-        return None
-    return stdnum_iban.compact(value)
-
-
-def validate_iban(value):
-    """ISO 13616: a known country, its length, the mod-97 check digits, and the
-    national bank account of the countries `python-stdnum` knows (the RIB key of a
-    French one). Any formatting: the IBAN is judged in its electronic form, which
-    `compact_iban` stores. Rather than written here: the length of each country is
-    a table to maintain, which the library does."""
-    try:
-        stdnum_iban.validate(value)
-    except InvalidChecksum:
-        raise ValidationError("The check digits of this IBAN are wrong.", code="invalid_iban")
-    except InvalidLength:
-        raise ValidationError("This IBAN does not have the length of its country.", code="invalid_iban")
-    except InvalidComponent:
-        raise ValidationError("This IBAN has an unknown country or an invalid bank account.", code="invalid_iban")
-    except StdnumValidationError:
-        raise ValidationError("This is not an IBAN.", code="invalid_iban")
 
 
 class PaymentMethodQuerySet(models.QuerySet):
