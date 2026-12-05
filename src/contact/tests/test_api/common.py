@@ -1,13 +1,17 @@
 from datetime import date
 
 from base.models import Country
-from contact.models import Contact, ContactTag
+from contact.models import Contact, ContactBankAccount, ContactTag
 from user.tests.test_api.common import CommonTestMixin as UserCommonTestMixin
 
 CONTACT_ID1 = "01JK0000000000000000000001"
 CONTACT_ID2 = "01JK0000000000000000000002"
 CONTACT_ID3 = "01JK0000000000000000000003"
 CONTACT_COMPANY_ID = "01JK0000000000000000000004"
+
+BANK_ACCOUNT_ID1 = "01JC0000000000000000000001"
+BANK_ACCOUNT_ID2 = "01JC0000000000000000000002"
+BANK_ACCOUNT_ID3 = "01JC0000000000000000000003"
 
 TAG_ID1 = "01JT0000000000000000000001"
 TAG_ID2 = "01JT0000000000000000000002"
@@ -38,6 +42,11 @@ class CommonTestMixin(UserCommonTestMixin):
         CONTACT_COMPANY_ID  The Prancing Pony (company, VAT BE0123456789)
                             barliman@prancingpony.com, Bree, no country, no tag
                             Sam belongs to it.
+
+        Bank accounts:
+            BANK_ACCOUNT_ID1  Sam      BE71096123456769             GEBABEBB     sequence 1
+            BANK_ACCOUNT_ID2  Sam      FR7630006000011234567890189  no BIC       sequence 2
+            BANK_ACCOUNT_ID3  Aragorn  DE89370400440532013000       DEUTDEFF500  sequence 10
 
     No access rule is registered on either model: whoever holds a scope reaches
     every contact and every tag. `role` is granted nothing here: each test class
@@ -82,4 +91,15 @@ class CommonTestMixin(UserCommonTestMixin):
             Contact.tags.through(contact_id=CONTACT_ID1, contacttag_id=TAG_ID1),
             Contact.tags.through(contact_id=CONTACT_ID1, contacttag_id=TAG_ID2),
             Contact.tags.through(contact_id=CONTACT_ID2, contacttag_id=TAG_ID1),
+        ])
+        ContactBankAccount.objects.bulk_create([
+            ContactBankAccount(
+                id=BANK_ACCOUNT_ID1, contact_id=CONTACT_ID1, sequence=1, iban="BE71096123456769", bic="GEBABEBB",
+            ),
+            ContactBankAccount(
+                id=BANK_ACCOUNT_ID2, contact_id=CONTACT_ID1, sequence=2, iban="FR7630006000011234567890189",
+            ),
+            ContactBankAccount(
+                id=BANK_ACCOUNT_ID3, contact_id=CONTACT_ID2, iban="DE89370400440532013000", bic="DEUTDEFF500",
+            ),
         ])

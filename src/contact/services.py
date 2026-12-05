@@ -1,10 +1,20 @@
 from django.conf import settings
 
 from base.services import CountryService
-from core.services import CreateMixin, DeleteMixin, ReadMixin, Service, ServiceBase, UpdateMixin
+from core.services import (
+    CreateMixin,
+    DeleteMixin,
+    ReadMixin,
+    ResequenceMixin,
+    Service,
+    ServiceBase,
+    UpdateMixin,
+)
 from contact.cbe import CbeClient
-from contact.models import Contact, ContactTag
+from contact.models import Contact, ContactBankAccount, ContactTag
 from contact.schemas import (
+    ContactBankAccountCreateSchema,
+    ContactBankAccountUpdateSchema,
     ContactCreateSchema,
     ContactTagCreateSchema,
     ContactTagUpdateSchema,
@@ -93,6 +103,23 @@ class ContactService(
 
         if error:
             raise error
+
+
+class ContactBankAccountService(
+    CreateMixin[ContactBankAccountCreateSchema],
+    ReadMixin,
+    UpdateMixin[ContactBankAccountUpdateSchema],
+    DeleteMixin,
+    ResequenceMixin,
+    ServiceBase[ContactBankAccount],
+):
+    """A bank account of a contact.
+
+    No `validate_data`: the IBAN and the BIC are judged by the validators of
+    their fields, which `to_internal_values` runs on both write paths, and the
+    contact is resolved through `ContactService`, so an account can only be
+    opened on a contact the caller reaches.
+    """
 
 
 class CompanyRegistryNotSetUp(Exception):
