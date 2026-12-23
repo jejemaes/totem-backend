@@ -4,7 +4,7 @@ from ninja import FilterSchema, Path, Query, Schema
 from ninja.errors import HttpError
 
 from authentication.authenticators import ApiKeyAuth, JWTAuth
-from core.api import ModelController, route
+from core.api import DisplayNameModelControllerMixin, ModelController, route
 from totem.api import api_v1
 from user.security import TokenHasScopePermission, TokenHasScopePermissionModelControllerMixin
 from contact.cbe import CbeError
@@ -12,6 +12,7 @@ from contact.schemas import (
     CompanySearchQuery,
     CompanyVatPathParam,
     ContactCreateSchema,
+    ContactDisplayNameSchema,
     ContactFilterSchema,
     ContactSchema,
     ContactUpdateSchema,
@@ -19,7 +20,9 @@ from contact.schemas import (
 from contact.services import CompanyLookupService, CompanyRegistryNotSetUp, ContactService
 
 
-class ContactController(TokenHasScopePermissionModelControllerMixin, ModelController):
+class ContactController(
+    TokenHasScopePermissionModelControllerMixin, DisplayNameModelControllerMixin, ModelController
+):
     api = api_v1
     service = ContactService
 
@@ -30,6 +33,7 @@ class ContactController(TokenHasScopePermissionModelControllerMixin, ModelContro
         "create": ["totem.contact.create"],
         "update": ["totem.contact.update"],
         "delete": ["totem.contact.delete"],
+        "display_name": ["totem.contact.read"],
     }
 
     list_response_schema: Schema = List[ContactSchema]
@@ -56,6 +60,7 @@ class ContactController(TokenHasScopePermissionModelControllerMixin, ModelContro
     create_response_schema = ContactSchema
     update_request_schema = ContactUpdateSchema
     update_response_schema = ContactSchema
+    display_name_response_schema = ContactDisplayNameSchema
 
     # Company lookup in the CBE register. Two segments past the prefix, so
     # `/{id}/` -- one segment -- never takes them. Under the create scope: the
