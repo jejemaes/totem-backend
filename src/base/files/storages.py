@@ -123,6 +123,7 @@ class PublicMediaFileSystemStorage(FileSystemStorage):
 
         for filename in file_to_remove:
             super().delete(filename)
+            self._remove_empty_store_directory(filename)
 
         for link in link_to_remove:
             try:
@@ -146,6 +147,21 @@ class PublicMediaFileSystemStorage(FileSystemStorage):
         if url is not None:
             url = url.lstrip("/")
         return urljoin(self.base_url, self.PRIVACY + '/' + url)
+
+    def _remove_empty_store_directory(self, store_path):
+        """ Remove the directory of a store path (the first 2 characters of
+        the checksum) once its last file is deleted, never the filestore root.
+        """
+        filestore_root = self.path('')
+        directory = os.path.dirname(self.path(store_path))
+        if os.path.normpath(directory) == os.path.normpath(filestore_root):
+            return
+        try:
+            os.rmdir(directory)
+        except OSError:
+            # Not empty (another file shares the prefix) or already removed
+            # concurrently: leave it.
+            pass
 
     def _ensure_intermediate_directory(self, absolute_link_path):
         directory = os.path.dirname(absolute_link_path)
