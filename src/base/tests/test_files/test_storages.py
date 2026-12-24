@@ -89,6 +89,36 @@ class StorageSaveTestCase(MediaRootMixin, TestCase):
         self.assertEqual((reference.res_model, reference.res_field, reference.res_id), (None, None, None))
 
 
+class StorageDeleteTestCase(MediaRootMixin, TestCase):
+
+    def test_delete_last_reference_removes_the_store_directory(self):
+        storage = PublicMediaFileSystemStorage()
+        first = storage.save("website/a.txt", ContentFile(b"hello"))
+        second = storage.save("website/b.txt", ContentFile(b"hello"))
+        directory = os.path.dirname(storage.path(FileReference.objects.get(symbolic_path=first).store_path))
+
+        # Another reference still points at the file: it stays, and its directory.
+        storage.delete(first)
+        self.assertTrue(os.listdir(directory))
+
+        storage.delete(second)
+        self.assertFalse(os.path.exists(directory))
+        self.assertTrue(os.path.isdir(storage.path("")))  # never the filestore root
+
+    def test_delete_keeps_a_directory_shared_by_another_file(self):
+        storage = PublicMediaFileSystemStorage()
+        name = storage.save("website/a.txt", ContentFile(b"hello"))
+        store_path = FileReference.objects.get(symbolic_path=name).store_path
+        # Another file whose checksum starts with the same 2 characters.
+        sibling = os.path.join(os.path.dirname(storage.path(store_path)), "f" * 40)
+        with open(sibling, "wb") as f:
+            f.write(b"other")
+
+        storage.delete(name)
+        self.assertFalse(os.path.exists(storage.path(store_path)))
+        self.assertTrue(os.path.exists(sibling))
+
+
 class RecordPathTestCase(SimpleTestCase):
 
     def test_path_of_a_record(self):
