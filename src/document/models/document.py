@@ -1,6 +1,7 @@
 from django.db import models
 from django.utils import timezone
 
+from base.files.paths import RecordPath
 from base.files.storages import PrivateMediaFileSystemStorage
 from base.models.mixins import CleanupFileModelMixin, CleanupFileQuerysetMixin
 from core.orm.fields import HtmlField, ULIDField
@@ -56,7 +57,7 @@ class Document(CleanupFileModelMixin, models.Model):
         "File",
         # Private: served through a signed URL, as `User.avatar`.
         storage=PrivateMediaFileSystemStorage(),
-        upload_to="document/%Y/%m",
+        upload_to=RecordPath("file"),
         max_length=256,
         # `null=True` so a creation may pass `None` for "no file" (a text):
         # `to_internal_values` refuses a None into a NOT NULL column. The column
@@ -68,7 +69,7 @@ class Document(CleanupFileModelMixin, models.Model):
     thumbnail = models.ImageField(
         "Thumbnail",
         storage=PrivateMediaFileSystemStorage(),
-        upload_to="document/thumbnails/%Y/%m",
+        upload_to=RecordPath("thumbnail"),
         max_length=256,
         null=True,
         blank=True,

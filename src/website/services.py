@@ -219,7 +219,7 @@ class MediaService(
     """
 
     # NOT an allow-list, deliberately. `Media` is a general file store:
-    # `upload_to` is "website/%Y/%m", `mimetype` is a free-form column, the
+    # `upload_to` files it under the record, `mimetype` is a free-form column, the
     # admin form writes through this service and its own tests file PDFs through
     # it. Restricting this to images would narrow the model to suit its newest
     # client -- the website's rich text editor -- and break every other writer.

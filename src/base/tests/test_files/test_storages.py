@@ -9,6 +9,7 @@ from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from base.choices import FileReferencePrivacy
+from base.files.paths import RecordPath
 from base.files.storages import (
     PrivateMediaFileSystemStorage,
     PublicMediaFileSystemStorage,
@@ -16,6 +17,7 @@ from base.files.storages import (
 )
 from base.models import FileReference
 from core.db.tenancy import current_database, use_database
+from user.models import User
 from core.utils import signing
 
 
@@ -73,6 +75,47 @@ class StorageSaveTestCase(MediaRootMixin, TestCase):
         self.assertEqual(os.path.realpath(link), os.path.realpath(storage.path(reference.store_path)))
         with open(link, "rb") as f:
             self.assertEqual(f.read(), b"hello")
+
+    def test_save_reads_the_record_from_the_path(self):
+        name = PrivateMediaFileSystemStorage().save("user.user/avatar/42/a.png", ContentFile(b"hello"))
+
+        reference = FileReference.objects.get(symbolic_path=name)
+        self.assertEqual((reference.res_model, reference.res_field, reference.res_id), ("user.user", "avatar", "42"))
+
+    def test_save_outside_the_convention_leaves_no_record(self):
+        name = PublicMediaFileSystemStorage().save("website/2024/a.txt", ContentFile(b"hello"))
+
+        reference = FileReference.objects.get(symbolic_path=name)
+        self.assertEqual((reference.res_model, reference.res_field, reference.res_id), (None, None, None))
+
+
+class RecordPathTestCase(SimpleTestCase):
+
+    def test_path_of_a_record(self):
+        user = User(pk="2c1e6a4e-0e43-4f4e-9d8b-3f0c3a3f6b11")
+        self.assertEqual(
+            RecordPath("avatar")(user, "some/dir/me.png"),
+            "user.user/avatar/2c1e6a4e-0e43-4f4e-9d8b-3f0c3a3f6b11/me.png",
+        )
+
+    def test_parse_back_the_path(self):
+        user = User(pk="2c1e6a4e-0e43-4f4e-9d8b-3f0c3a3f6b11")
+        self.assertEqual(
+            RecordPath.parse(RecordPath("avatar")(user, "me.png")),
+            ("user.user", "avatar", "2c1e6a4e-0e43-4f4e-9d8b-3f0c3a3f6b11"),
+        )
+
+    def test_parse_refuses_what_is_not_a_record(self):
+        for name in [
+            "website/2024/a.png",  # former layout, 3 segments
+            "website/2024/10/a.png",  # 4 segments, but no model label
+            "nope.nope/avatar/42/a.png",  # unknown model
+            "user.user/nope/42/a.png",  # unknown field
+            "user.user/avatar//a.png",  # empty pk
+            "user.user/avatar/42/sub/a.png",  # too deep
+        ]:
+            with self.subTest(name=name):
+                self.assertEqual(RecordPath.parse(name), (None, None, None))
 
 
 class PrivateMediaViewTestCase(MediaRootMixin, TestCase):

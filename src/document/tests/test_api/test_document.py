@@ -128,8 +128,8 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         rows = {item["id"]: item for item in self.do_request("GET", self.url).json()["results"]}
 
         self.assert_api_format(rows[created["id"]], Document.objects.get(pk=created["id"]))
-        self.assertTrue(rows[created["id"]]["file"].startswith("/media/private/document/"))
-        self.assertTrue(rows[created["id"]]["thumbnail"].startswith("/media/private/document/thumbnails/"))
+        self.assertTrue(rows[created["id"]]["file"].startswith(f"/media/private/document.document/file/{created['id']}/"))
+        self.assertTrue(rows[created["id"]]["thumbnail"].startswith(f"/media/private/document.document/thumbnail/{created['id']}/"))
 
     @parameterized.expand(
         [

@@ -100,7 +100,13 @@ class DocumentServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin, Test
         if document.document_type == DocumentType.FILE:
             # The storage filed the uploaded bytes, not the empty rest of a stream
             # left at its end: it was rewound after being read for the checksum.
-            self.assertEqual(FileReference.objects.get(symbolic_path=document.file.name).checksum, document.checksum)
+            reference = FileReference.objects.get(symbolic_path=document.file.name)
+            self.assertEqual(reference.checksum, document.checksum)
+            # The storage read the record back from the path `RecordPath` gave.
+            self.assertEqual(
+                (reference.res_model, reference.res_field, reference.res_id),
+                ("document.document", "file", str(document.pk)),
+            )
         else:
             self.assertFalse(document.file)
 

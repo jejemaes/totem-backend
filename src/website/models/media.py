@@ -2,6 +2,7 @@ import hashlib
 import mimetypes
 from django.db import models
 
+from base.files.paths import RecordPath
 from base.files.storages import PublicMediaFileSystemStorage
 from core.orm.fields import ULIDField
 from base.models.mixins import CleanupFileQuerysetMixin, CleanupFileModelMixin
@@ -45,7 +46,7 @@ class Media(CleanupFileModelMixin, models.Model):
     )
     content = models.FileField(
         storage=PublicMediaFileSystemStorage(),
-        upload_to="website/%Y/%m",
+        upload_to=RecordPath("content"),
         null=False,
         max_length=256,
         blank=False,
