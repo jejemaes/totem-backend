@@ -33,8 +33,8 @@ class AccountMovementAdmin(admin.ModelAdmin):
 
 @admin.register(Expense)
 class ExpenseAdmin(admin.ModelAdmin):
-    list_display = ("number", "name", "date", "contact", "account", "amount_total", "currency_code", "amount_paid", "payment_status")
-    list_filter = ("payment_status", "account", "category", "currency_code")
+    list_display = ("number", "name", "date", "contact", "account", "amount_total", "currency_code", "status", "amount_paid", "payment_status")
+    list_filter = ("status", "payment_status", "account", "category", "currency_code")
     search_fields = ("number", "name", "reference")
     date_hierarchy = "date"
     # `file_mimetype` is derived by `ExpenseService` only: a file added here has

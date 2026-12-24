@@ -15,7 +15,6 @@ from payment.services import PaymentService
 from payment.services.mixins import payment_target_registry
 
 from account.services import ExpenseService
-from account.tests.test_services.common_account import ACCOUNT_SHIRE_ID
 from account.tests.test_services.common_account_movement import NOW
 from account.tests.test_services.common_expense import EXPENSE_PIPEWEED_ID
 from payment.tests.test_services.common_payment import (
@@ -32,8 +31,9 @@ PAYMENT_UNKNOWN_ID = "01JX0000000000000000000099"
 @freeze_time(NOW)
 class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCase):
     """ `PaymentService`, whatever the document: the target and its constraint,
-    the movement it books, the date a payment is done, the states that can be
-    deleted. The rules of a
+    the paid amount it adds to it, the date a payment is done, the states that
+    can be deleted. No document books a movement per payment today -- an
+    expense books its own when confirmed -- so none is ever booked here. The rules of a
     kind of document are its service's: an expense's are tested in `account`
     (`test_expense_payment`).
 
@@ -65,32 +65,27 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
 
     @parameterized.expand(
         [
-            # Settling no document: no movement, even done.
-            ("a draft", {}, "draft", None, None),
-            ("done, settling nothing", {"state": "done"}, "done", NOW_DATETIME, None),
-            # Settling an expense, done: the movement the expense describes.
+            ("a draft", {}, "draft", None, "0.00"),
+            ("done, settling nothing", {"state": "done"}, "done", NOW_DATETIME, "0.00"),
+            # Settling an expense, done: paid, but no movement, the expense has its own.
             (
                 "done, settling an expense",
                 {"state": "done", "target_type": "expense", "expense": EXPENSE_PIPEWEED_ID},
-                "done", NOW_DATETIME, ACCOUNT_SHIRE_ID,
+                "done", NOW_DATETIME, "30.00",
             ),
-            # Not done: nothing paid yet, nothing booked.
+            # Not done: nothing paid yet.
             (
                 "pending, settling an expense",
                 {"state": "pending", "target_type": "expense", "expense": EXPENSE_PIPEWEED_ID},
-                "pending", None, None,
+                "pending", None, "0.00",
             ),
         ]
     )
-    def test_create(self, label, extra, state, done_date, movement_account_pk):
+    def test_create(self, label, extra, state, done_date, paid):
         [payment] = self._create(**extra)
 
-        payment = Payment.objects.select_related("account_movement").get(pk=payment.pk)
-        self.assertEqual((payment.state, payment.done_date), (state, done_date))
-        self.assertEqual(
-            payment.account_movement.account_id if payment.account_movement else None, movement_account_pk
-        )
-        paid = "30.00" if movement_account_pk else "0.00"
+        payment = Payment.objects.get(pk=payment.pk)
+        self.assertEqual((payment.state, payment.done_date, payment.account_movement_id), (state, done_date, None))
         self.assertEqual(Expense.objects.get(pk=EXPENSE_PIPEWEED_ID).amount_paid, Decimal(paid))
 
     @parameterized.expand(
@@ -199,25 +194,22 @@ class PaymentServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, TestCa
 
     @parameterized.expand(
         [
-            # The movement follows the payment: booked when it is done...
-            ("done", "draft", {"state": "done"}, Decimal("-30.00")),
+            # The paid amount follows the payment: counted when it is done...
+            ("done", "draft", {"state": "done"}, Decimal("30.00")),
             # ...rewritten with it...
-            ("a new amount", "done", {"amount": "45.00"}, Decimal("-45.00")),
+            ("a new amount", "done", {"amount": "45.00"}, Decimal("45.00")),
             # ...taken back when it no longer is.
-            ("cancelled", "done", {"state": "cancelled"}, None),
+            ("cancelled", "done", {"state": "cancelled"}, Decimal("0")),
         ]
     )
-    def test_update(self, label, state, payload, movement_amount):
+    def test_update(self, label, state, payload, paid):
         [payment] = self._create(state=state, target_type="expense", expense=EXPENSE_PIPEWEED_ID)
 
         count, queryset = async_to_sync(self.service.update)({"id": payment.pk}, PaymentUpdateSchema(**payload))
 
         self.assertEqual((count, [p.pk for p in queryset]), (1, [payment.pk]))
-        payment = Payment.objects.select_related("account_movement").get(pk=payment.pk)
-        self.assertEqual(payment.account_movement.amount if payment.account_movement else None, movement_amount)
-        self.assertEqual(
-            Expense.objects.get(pk=EXPENSE_PIPEWEED_ID).amount_paid, -(movement_amount or Decimal("0"))
-        )
+        self.assertIsNone(Payment.objects.get(pk=payment.pk).account_movement_id)
+        self.assertEqual(Expense.objects.get(pk=EXPENSE_PIPEWEED_ID).amount_paid, paid)
 
     def test_update_partial(self):
         [payment] = self._create()

@@ -39,8 +39,8 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     """ `/payment/payments/`, under the scopes of `payment`. The routes of a
     document's payments are tested with it (`account.tests.test_api.test_expense_payments`).
 
-    The expense is paid 10.00 by PAYMENT_ID1, done, with its movement booked;
-    PAYMENT_ID2 is a draft settling nothing.
+    The expense is done, with the movement it booked, and paid 10.00 by
+    PAYMENT_ID1, done, which books none; PAYMENT_ID2 is a draft settling nothing.
 
     No access rules tests: no `BaseRule` is registered for `Payment`.
     """
@@ -49,22 +49,21 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     def setUpTestData(cls):
         super().setUpTestData()
         cls.expense = Expense.objects.create(
-            id=EXPENSE_ID1, name="Pipe-weed", date="2026-10-15", contact=cls.contact_tobold, account=cls.account_shire,
-            amount_total=Decimal("100.00"),
+            id=EXPENSE_ID1, name="Pipe-weed", date="2026-10-15", status="done", contact=cls.contact_tobold,
+            account=cls.account_shire, amount_total=Decimal("100.00"),
         )
         cls.method_bank = PaymentMethod.objects.create(
             id=METHOD_BANK_ID, code="BANK", name="Bank", type="bank", iban="FR7630006000011234567890189"
         )
-        # Done, with the movement it booked: written as `PaymentService` would.
-        movement = AccountMovement.objects.create(
-            id=MOVEMENT_ID1, name="Payment", amount=Decimal("-10.00"), date="2026-10-16",
+        # The movement the expense booked when confirmed, as `ExpenseService` would.
+        AccountMovement.objects.create(
+            id=MOVEMENT_ID1, name="EXP/2026/00001 - Pipe-weed", amount=Decimal("-100.00"), date="2026-10-15",
             account=cls.account_shire, origin_type="expense", expense=cls.expense,
         )
         Payment.objects.bulk_create([
             Payment(
                 id=PAYMENT_ID1, date="2026-10-16", amount=Decimal("10.00"), direction="outgoing",
                 state="done", payment_method=cls.method_bank, target_type="expense", expense=cls.expense,
-                account_movement=movement,
             ),
             Payment(
                 id=PAYMENT_ID2, date="2026-10-17", amount=Decimal("5.00"), direction="incoming",
@@ -233,8 +232,8 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
 
         self.assertEqual(response.status_code, 201, response.json())
         payment = Payment.objects.get(pk=response.json()["id"])
-        # Done on an expense: its movement is booked, and read back.
-        self.assertIsNotNone(payment.account_movement_id)
+        # Done on an expense: no movement, the expense booked its own.
+        self.assertIsNone(payment.account_movement_id)
         self.assert_api_format(response.json(), payment)
 
     @parameterized.expand(
@@ -318,8 +317,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(response.status_code, 200, response.json())
         payment = Payment.objects.get(pk=PAYMENT_ID1)
         self.assertEqual((payment.amount, payment.reference), (Decimal("25.00"), "TRF-1b"))
-        # The movement follows the payment.
-        self.assertEqual(payment.account_movement.amount, Decimal("-25.00"))
+        self.assertIsNone(payment.account_movement_id)
         self.assert_api_format(response.json(), payment)
 
     def test_update_not_found(self):

@@ -79,9 +79,9 @@ class AccountMovement(models.Model):
         related_name="account_movements",
         null=True,
         blank=True,
-        # The ledger keeps what was paid: an expense with movements stays.
+        # The ledger keeps what was booked: an expense with movements stays.
         on_delete=models.PROTECT,
-        help_text="The expense whose payment booked the movement.",
+        help_text="The expense that booked the movement, when confirmed.",
     )
 
     create_date = models.DateTimeField("Create Date", auto_now_add=True)

@@ -1,6 +1,16 @@
 from django.db import models
 
 
+class ExpenseStatus(models.TextChoices):
+    """Where an expense stands: a draft may be incomplete and counts nowhere; a
+    done one is booked on its account and may be paid; a cancelled one is
+    neither."""
+
+    DRAFT = "draft", "Draft"
+    DONE = "done", "Done"
+    CANCELLED = "cancelled", "Cancelled"
+
+
 class ExpensePaymentStatus(models.TextChoices):
     NOT_PAID = "not_paid", "Not Paid"
     PARTIALLY_PAID = "partially_paid", "Partially Paid"

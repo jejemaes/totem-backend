@@ -1,7 +1,10 @@
 import mimetypes
 
+from asgiref.sync import sync_to_async
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
+from ninja import FilterSchema
 
 from base.files.validation import validate_upload
 
@@ -22,8 +25,9 @@ from core.services import (
     share_measure,
 )
 from payment.choices import PaymentDirection, PaymentState, PaymentTargetType
+from payment.models import Payment
 from payment.services.mixins import PaymentTargetServiceMixin
-from account.choices import MovementOriginType
+from account.choices import ExpenseStatus, MovementOriginType
 from account.models import (
     Account,
     AccountCategory,
@@ -87,11 +91,11 @@ class AccountMovementService(
     so its sum is the balance: the debits and the credits are measures of their
     own, as there is no direction column to group by.
 
-    A movement with an origin (`origin_type`) is booked by a payment of its
-    document (`PaymentService._sync_account_movements`), which owns its amount,
+    A movement with an origin (`origin_type`) is booked by its document (an
+    expense, when confirmed: `ExpenseService.confirm`), which owns its amount,
     date and reference: those are refused here on update, and the movement on
-    delete, so the ledger cannot disagree with what was paid. Correct the payment
-    instead. The rest -- its name, description, category, contact -- is edited
+    delete, so the ledger cannot disagree with the document. Correct the
+    document instead. The rest -- its name, description, category, contact -- is edited
     as on any movement.
     """
 
@@ -176,12 +180,19 @@ class ExpenseService(
     derived from the uploaded file by `_create_preprocess_values`, as for a
     document. The paid amounts follow the payments targeting the expense.
 
-    The payments of an expense are registered, changed and deleted from here
-    (`PaymentTargetServiceMixin`), and their rules are those of an expense: paid
-    by outgoing payments in its currency, never beyond what is due.
+    An expense is created as a draft, possibly incomplete. `confirm` makes it
+    `done` and books its movement on its account; `reset` takes a done one back to
+    draft and `cancel` a draft or a done one to cancelled, both deleting that
+    movement. A done or cancelled expense keeps what its movement copies
+    (`LOCKED_FIELDS`): reset it to change them.
 
-    Deleting an expense with payments or movements is refused by their `PROTECT`
-    foreign keys, reported as a validation error.
+    The payments of an expense are registered, changed and deleted from here
+    (`PaymentTargetServiceMixin`), and their rules are those of an expense: paid,
+    once done, by outgoing payments in its currency, never beyond what is due.
+    They book no movement: the expense booked its own.
+
+    Only a draft or a cancelled expense can be deleted. One with payments is still
+    refused by their `PROTECT` foreign key, reported as a validation error.
     """
 
     # A scanned expense can be a large PDF, as a document.
@@ -191,6 +202,7 @@ class ExpenseService(
         "account": Dimension("account"),
         "category": Dimension("category"),
         "contact": Dimension("contact"),
+        "status": Dimension("status"),
         "payment_status": Dimension("payment_status"),
         "currency_code": Dimension("currency_code"),
         **date_dimensions("date", ["month", "quarter", "year"]),
@@ -201,8 +213,33 @@ class ExpenseService(
         **number_measures("amount_residual", ["sum"]),
     }
 
+    # What the movement of a done expense copies, so what it cannot change while
+    # done: reset it first. Kept while cancelled too, as it was when cancelled.
+    # `number` and `file_content` are in no update schema at all.
+    LOCKED_FIELDS = ("name", "date", "contact", "account", "category", "amount_total", "currency_code")
+    # What a confirmed expense, and its movement, cannot do without.
+    CONFIRM_REQUIRED_FIELDS = ("name", "date", "contact", "account", "amount_total")
+    # The target status -> the statuses it is reached from, and the message refusing
+    # the others.
+    STATUS_TRANSITIONS = {
+        ExpenseStatus.DONE: ({ExpenseStatus.DRAFT}, "Only a draft expense can be confirmed."),
+        ExpenseStatus.DRAFT: ({ExpenseStatus.DONE}, "Only a confirmed expense can be reset to draft."),
+        ExpenseStatus.CANCELLED: (
+            {ExpenseStatus.DRAFT, ExpenseStatus.DONE}, "This expense is already cancelled."
+        ),
+    }
+
     def validate_data(self, data, instance):
         error = self.ValidationError({})
+
+        if instance is not None and instance.status != ExpenseStatus.DRAFT:
+            for name in self.LOCKED_FIELDS:
+                if name in data:
+                    error.add_message(
+                        f"A {instance.status} expense cannot change: reset it to draft first.", key=name
+                    )
+            if error:
+                raise error
 
         if "amount_total" in data and data["amount_total"] is not None and data["amount_total"] <= 0:
             error.add_message("The total amount must be positive.", key="amount_total")
@@ -221,9 +258,18 @@ class ExpenseService(
             else:
                 # Only when the account changes under a category: one query then.
                 category = instance.category if instance is not None and instance.category_id else None
-            # A null account is refused by the field itself.
-            account_id = getattr(data["account"], "pk", None) if "account" in data else instance.account_id
-            if category is not None and category.account_id is not None and category.account_id != account_id:
+            if "account" in data:
+                account_id = getattr(data["account"], "pk", None)
+            else:
+                account_id = instance.account_id if instance is not None else None
+            # Without an account yet, a draft takes any category: checked again
+            # when the account is set.
+            if (
+                category is not None
+                and category.account_id is not None
+                and account_id is not None
+                and category.account_id != account_id
+            ):
                 error.add_message("This category belongs to another account.", key="category")
 
         upload = data.get("file_content")
@@ -258,6 +304,10 @@ class ExpenseService(
 
     @classmethod
     def _payment_validate(cls, target, values, instance):
+        # Registering, changing and cancelling alike: a draft is not owed yet, and
+        # a cancelled one no longer is.
+        if target.status != ExpenseStatus.DONE:
+            raise cls.ValidationError("Only a confirmed expense can be paid.")
         error = cls.ValidationError({})
         if values["direction"] != PaymentDirection.OUTGOING:
             error.add_message("An expense is paid by an outgoing payment.", key="direction")
@@ -284,16 +334,10 @@ class ExpenseService(
 
     @classmethod
     def _payment_movement_values(cls, target, payment):
-        return {
-            "account_id": target.account_id,
-            "reference": target.number,
-            "contact_id": payment.contact_id or target.contact_id,
-            # The default: the movement's own once booked, see
-            # `PaymentService.movement_initial_fields`.
-            "category_id": target.category_id,
-            "origin_type": MovementOriginType.EXPENSE,
-            "expense_id": target.pk,
-        }
+        # None: the expense booked its own movement when confirmed (see
+        # `confirm`); a payment only settles it. A movement per payment as well
+        # would count the expense twice on its account.
+        return None
 
     def _create_preprocess_values(self, internal_data):
         for values in internal_data:
@@ -302,6 +346,125 @@ class ExpenseService(
                 # From the filename, as `validate_upload` checked it.
                 values["file_mimetype"] = mimetypes.guess_type(upload.name or "")[0]
         return internal_data
+
+    def _delete_preprocess(self, queryset):
+        # Reported as a `PROTECT` would be, as `PaymentService._delete_preprocess`:
+        # a done expense has its movement booked.
+        if queryset.filter(status=ExpenseStatus.DONE).exists():
+            raise ServiceValidationMultiError(
+                {"__all__": ServiceValidationError(
+                    "Only a draft or a cancelled expense can be deleted: reset or cancel it first."
+                )},
+                code="protected_error",
+            )
+        return queryset
+
+    # Status
+
+    async def confirm(self, filters) -> int:
+        """Make the draft expenses `filters` selects `done`, booking the movement of
+        each. All or nothing: refused if one is not a draft, or misses one of
+        `CONFIRM_REQUIRED_FIELDS`. Returns the count confirmed."""
+        return await self._set_status(filters, ExpenseStatus.DONE)
+
+    async def reset(self, filters) -> int:
+        """Take the done expenses `filters` selects back to draft, deleting their
+        movement. Refused if one is not done, or still has a payment not
+        cancelled: once a draft, its amount could drop under what was paid.
+        Returns the count reset."""
+        return await self._set_status(filters, ExpenseStatus.DRAFT)
+
+    async def cancel(self, filters) -> int:
+        """Cancel the draft or done expenses `filters` selects, deleting the
+        movement of the done ones. Refused if one still has a payment not
+        cancelled: cancel those first. Returns the count cancelled."""
+        return await self._set_status(filters, ExpenseStatus.CANCELLED)
+
+    async def _set_status(self, filters, status) -> int:
+        # An empty selection would be every expense: never what a client meant by
+        # confirming or cancelling "these".
+        expression = filters.get_filter_expression() if isinstance(filters, FilterSchema) else filters
+        if not expression:
+            raise ServiceValidationMultiError(
+                {"__all__": ServiceValidationError("Select the expenses with at least one filter.")},
+                code="invalid_filters",
+            )
+        # Changing the status is updating the expense.
+        queryset = await self.apply_access_rules(self.get_queryset(), "update")
+        queryset = self._apply_filters(queryset, filters)
+        return await sync_to_async(self._set_status_atomic, thread_sensitive=True)(queryset, status)
+
+    def _set_status_atomic(self, queryset, status) -> int:
+        allowed, message = self.STATUS_TRANSITIONS[status]
+        with transaction.atomic(), self.env.computed_refresh() as computed:
+            # Locked: a concurrent payment or transition must see the new status.
+            # `of`: an access rule may join a nullable relation, which cannot be
+            # locked.
+            expenses = list(queryset.select_for_update(of=("self",)).order_by("pk"))
+            pks = [expense.pk for expense in expenses]
+            paid = set()
+            if status != ExpenseStatus.DONE:
+                paid = set(
+                    Payment.objects.filter(expense__in=pks)
+                    .exclude(state=PaymentState.CANCELLED)
+                    .values_list("expense_id", flat=True)
+                )
+
+            error = ServiceValidationMultiError({}, code="invalid_status")
+            for expense in expenses:
+                expense_error = self.ValidationError({})
+                if expense.status not in allowed:
+                    expense_error.add_message(message)
+                elif status == ExpenseStatus.DONE:
+                    for name in self.CONFIRM_REQUIRED_FIELDS:
+                        if getattr(expense, Expense._meta.get_field(name).attname) in (None, ""):
+                            expense_error.add_message("Required to confirm the expense.", key=name)
+                if expense.pk in paid:
+                    expense_error.add_message("Cancel the payments of the expense first.")
+                if expense_error:
+                    error.add_error(expense.pk, expense_error)
+            if error:
+                raise error
+            if not pks:
+                return 0
+
+            was_done = [expense.pk for expense in expenses if expense.status == ExpenseStatus.DONE]
+            if was_done:
+                # Around `AccountMovementService`, which refuses to delete a booked
+                # movement: the expense owns it.
+                movements = AccountMovement.objects.filter(
+                    expense__in=was_done, origin_type=MovementOriginType.EXPENSE
+                )
+                computed.deleted(movements)
+                movements.delete()
+
+            Expense.objects.filter(pk__in=pks).update(status=status)
+            computed.modified(Expense, pks, {"status"})
+
+            if status == ExpenseStatus.DONE:
+                # As `PaymentService._sync_account_movements`: derived data, booked
+                # whatever movement scopes the acting user holds.
+                movements = AccountMovement.objects.bulk_create(
+                    [AccountMovement(**self._movement_values(expense)) for expense in expenses]
+                )
+                computed.created(movements)
+        return len(pks)
+
+    @staticmethod
+    def _movement_values(expense):
+        """The movement a done expense books: a debit of its total."""
+        return {
+            "account_id": expense.account_id,
+            "amount": -expense.amount_total,
+            "date": expense.date,
+            "name": f"{expense.number} - {expense.name}",
+            "reference": expense.number,
+            "contact_id": expense.contact_id,
+            # The default: the movement's own once booked.
+            "category_id": expense.category_id,
+            "origin_type": MovementOriginType.EXPENSE,
+            "expense_id": expense.pk,
+        }
 
 
 class BudgetService(
