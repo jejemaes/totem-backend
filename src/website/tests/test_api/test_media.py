@@ -138,7 +138,7 @@ class MediaAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
 
         rows = {item["id"]: item for item in self.do_request("GET", self.url).json()["results"]}
 
-        self.assertTrue(rows[created["id"]]["content"].startswith("/media/public/website/"))
+        self.assertTrue(rows[created["id"]]["content"].startswith(f"/media/public/website.media/content/{created['id']}/"))
         # And the SAME url the create route answered: one media, one address.
         self.assertEqual(rows[created["id"]]["content"], created["content"])
 
@@ -430,7 +430,7 @@ class MediaAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 201)
-        self.assertTrue(response.json()["content"].startswith("/media/public/website/"))
+        self.assertTrue(response.json()["content"].startswith(f"/media/public/website.media/content/{response.json()['id']}/"))
         self.assertTrue(response.json()["content"].endswith(".png"))
 
     def test_create_filed_under_its_own_checksum(self):

@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from account.choices import ExpensePaymentStatus
 from base.choices import CurrencyCode
+from base.files.paths import RecordPath
 from base.files.storages import PrivateMediaFileSystemStorage
 from base.models.mixins import CleanupFileModelMixin, CleanupFileQuerysetMixin
 from core.orm.fields import ComputedField, ComputedQuerySetMixin, ULIDField
@@ -132,7 +133,7 @@ class Expense(CleanupFileModelMixin, models.Model):
         "File",
         # Private: served through a signed URL, as `Document.file`.
         storage=PrivateMediaFileSystemStorage(),
-        upload_to="account/expense/%Y/%m",
+        upload_to=RecordPath("file_content"),
         max_length=256,
         null=True,
         blank=True,

@@ -22,6 +22,11 @@ class FileReference(models.Model):
     )
     mimetype = models.CharField("Mimetype", max_length=64, null=True, blank=True)
     privacy = models.CharField("Privacy", max_length=32, null=False, blank=False, choices=choices.FileReferencePrivacy.choices, help_text="Privacy means Media Store.")
+    # Read from the symbolic path by the storage (see `RecordPath`): empty for
+    # a file whose path does not follow that convention.
+    res_model = models.CharField("Model", max_length=128, null=True, blank=True, help_text="Label of the model holding the file, as app_label.model_name.")
+    res_field = models.CharField("Field", max_length=128, null=True, blank=True, help_text="Name of the file field holding the file.")
+    res_id = models.CharField("Record ID", max_length=64, null=True, blank=True, help_text="Primary key of the record holding the file.")
     create_date = models.DateTimeField("Create Date", auto_now_add=True)
 
     class Meta:

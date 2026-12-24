@@ -137,7 +137,7 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         expense = Expense.objects.get(pk=response.json()["id"])
         self.assertEqual(expense.number, "EXP/2026/00003")
         self.assertEqual(expense.file_mimetype, "application/pdf")
-        self.assertTrue(expense.file_content.name.startswith("account/expense/2026/10/"))
+        self.assertTrue(expense.file_content.name.startswith(f"account.expense/file_content/{expense.pk}/"))
         self.assert_api_format(response.json(), expense)
 
     @parameterized.expand(

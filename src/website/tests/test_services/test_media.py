@@ -64,8 +64,12 @@ class MediaServiceTest(MediaServiceCommonMixin, ServiceTestCaseMixin, TestCase):
         )
         # A `FileField` holds the *symlink* path: the storage keeps the bytes once,
         # under `_filestore/<sha1>`, and points a symlink at them.
-        self.assertTrue(media.content.name.startswith("website/"))
+        self.assertTrue(media.content.name.startswith(f"website.media/content/{media.pk}/"))
         self.assertTrue(media.content.storage.symlink_exists(media.content.name))
+        reference = FileReference.objects.get(symbolic_path=media.content.name)
+        self.assertEqual(
+            (reference.res_model, reference.res_field, reference.res_id), ("website.media", "content", str(media.pk))
+        )
         # Regression guard for the mandatory `seek(0)`: the storage reads the
         # stream again and never rewinds, so a cursor left at the end files
         # every upload under the SHA1 of the empty string.

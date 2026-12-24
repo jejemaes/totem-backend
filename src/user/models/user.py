@@ -5,6 +5,7 @@ from django.contrib.auth.models import AbstractUser, UserManager as BaseUserMana
 from django.db import models
 from django.db.models.manager import BaseManager
 
+from base.files.paths import RecordPath
 from base.files.storages import PrivateMediaFileSystemStorage
 from base.models.mixins import CleanupFileQuerysetMixin, CleanupFileModelMixin
 from user import choices, signals
@@ -37,6 +38,7 @@ class UserManager(BaseUserManager, BaseManager.from_queryset(UserQuerySet)):
         return UserQuerySet(model=self.model, using=self._db, hints=self._hints)
 
 
+# Former `upload_to` of `User.avatar`, kept for the migrations that import it.
 def upload_to_user_avatar(instance, filename):
         file_name, file_extension = os.path.splitext(filename)
         return f"{instance._meta.app_label}.{instance.__class__.__name__}/{str(instance.pk)}/avatar{file_extension}"
@@ -53,7 +55,7 @@ class User(CleanupFileModelMixin, AbstractUser):
     last_name = models.CharField(
         "Last name", max_length=255, null=True, blank=True)
     email = models.EmailField("Email", max_length=255, null=False, blank=False)
-    avatar = models.ImageField(storage=PrivateMediaFileSystemStorage(), upload_to=upload_to_user_avatar, max_length=256, null=True, blank=True)
+    avatar = models.ImageField(storage=PrivateMediaFileSystemStorage(), upload_to=RecordPath("avatar"), max_length=256, null=True, blank=True)
     # preferences
     language = models.CharField(
         max_length=10, choices=settings.LANGUAGES, default='fr', null=False, blank=False

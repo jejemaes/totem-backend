@@ -12,6 +12,7 @@ from django.utils.deconstruct import deconstructible
 from django.utils.encoding import filepath_to_uri
 
 from base.choices import FileReferencePrivacy
+from base.files.paths import RecordPath
 from base.models import FileReference
 from core.db.tenancy import current_database
 from core.utils import signing
@@ -85,6 +86,7 @@ class PublicMediaFileSystemStorage(FileSystemStorage):
         values = dict(data)
         values['privacy'] = self.PRIVACY
         values['symbolic_path'] = symbolic_path
+        values.update(zip(('res_model', 'res_field', 'res_id'), RecordPath.parse(symbolic_path)))
         file_reference = FileReference(**values)
         FileReference.objects.bulk_create(
             [file_reference],
@@ -95,6 +97,9 @@ class PublicMediaFileSystemStorage(FileSystemStorage):
                 "checksum",
                 "mimetype",
                 "privacy",
+                "res_model",
+                "res_field",
+                "res_id",
             ],
             unique_fields=[
                 'symbolic_path',
