@@ -203,11 +203,14 @@ class ExpenseService(
         "category": Dimension("category"),
         "contact": Dimension("contact"),
         "status": Dimension("status"),
+        "type": Dimension("type"),
         "payment_status": Dimension("payment_status"),
         "currency_code": Dimension("currency_code"),
         **date_dimensions("date", ["month", "quarter", "year"]),
     }
     group_by_measures = {
+        **number_measures("amount_subtotal", ["sum"]),
+        **number_measures("amount_tax", ["sum"]),
         **number_measures("amount_total", ["sum"]),
         **number_measures("amount_paid", ["sum"]),
         **number_measures("amount_residual", ["sum"]),
@@ -216,9 +219,13 @@ class ExpenseService(
     # What the movement of a done expense copies, so what it cannot change while
     # done: reset it first. Kept while cancelled too, as it was when cancelled.
     # `number` and `file_content` are in no update schema at all.
-    LOCKED_FIELDS = ("name", "date", "contact", "account", "category", "amount_total", "currency_code")
-    # What a confirmed expense, and its movement, cannot do without.
-    CONFIRM_REQUIRED_FIELDS = ("name", "date", "contact", "account", "amount_total")
+    # The total follows the subtotal and the tax.
+    LOCKED_FIELDS = (
+        "name", "date", "contact", "account", "category", "amount_subtotal", "amount_tax", "currency_code",
+    )
+    # What a confirmed expense, and its movement, cannot do without. Not the total:
+    # NULL exactly when the subtotal is.
+    CONFIRM_REQUIRED_FIELDS = ("name", "date", "contact", "account", "amount_subtotal")
     # The target status -> the statuses it is reached from, and the message refusing
     # the others.
     STATUS_TRANSITIONS = {
@@ -241,8 +248,17 @@ class ExpenseService(
             if error:
                 raise error
 
-        if "amount_total" in data and data["amount_total"] is not None and data["amount_total"] <= 0:
-            error.add_message("The total amount must be positive.", key="amount_total")
+        # Also check constraints, which only report an unkeyed integrity error.
+        tax = data["amount_tax"] if "amount_tax" in data else (instance.amount_tax if instance is not None else 0)
+        if tax is not None and tax < 0:
+            error.add_message("The tax amount cannot be negative.", key="amount_tax")
+        elif "amount_subtotal" in data or "amount_tax" in data:
+            if "amount_subtotal" in data:
+                subtotal = data["amount_subtotal"]
+            else:
+                subtotal = instance.amount_subtotal if instance is not None else None
+            if subtotal is not None and subtotal + (tax or 0) <= 0:
+                error.add_message("The total amount must be positive.", key="amount_subtotal")
 
         # Policy, as for a movement: today in the timezone of the site.
         date = data.get("date")

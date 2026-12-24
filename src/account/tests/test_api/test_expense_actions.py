@@ -44,11 +44,11 @@ class ExpenseActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         _draft, done, _scan = Expense.objects.bulk_create([
             Expense(
                 id=EXPENSE_DRAFT_ID, name="Mushrooms", date="2026-10-15", contact=cls.contact_tobold,
-                account=cls.account_shire, amount_total=Decimal("25.00"),
+                account=cls.account_shire, amount_subtotal=Decimal("25.00"),
             ),
             Expense(
                 id=EXPENSE_DONE_ID, name="Ale", date="2026-10-15", status="done", contact=cls.contact_lobelia,
-                account=cls.account_shire, amount_total=Decimal("40.00"),
+                account=cls.account_shire, amount_subtotal=Decimal("40.00"),
             ),
             Expense(id=EXPENSE_SCAN_ID),
         ])
@@ -110,7 +110,7 @@ class ExpenseActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             [
                 (EXPENSE_DONE_ID, "__all__"),
                 (EXPENSE_SCAN_ID, "account"),
-                (EXPENSE_SCAN_ID, "amount_total"),
+                (EXPENSE_SCAN_ID, "amount_subtotal"),
                 (EXPENSE_SCAN_ID, "contact"),
                 (EXPENSE_SCAN_ID, "date"),
                 (EXPENSE_SCAN_ID, "name"),

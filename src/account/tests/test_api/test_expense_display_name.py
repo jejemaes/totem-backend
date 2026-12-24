@@ -27,11 +27,11 @@ class ExpenseDisplayNameAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         Expense.objects.bulk_create([
             Expense(
                 id=EXPENSE_ID1, name="Pipe-weed", reference="OLD-TOBY-7", date="2026-10-15",
-                contact=cls.contact_tobold, account=cls.account_shire, amount_total=Decimal("100.00"),
+                contact=cls.contact_tobold, account=cls.account_shire, amount_subtotal=Decimal("100.00"),
             ),
             Expense(
                 id=EXPENSE_ID2, date="2026-09-01", contact=cls.contact_lobelia,
-                account=cls.account_bree, amount_total=Decimal("40.00"),
+                account=cls.account_bree, amount_subtotal=Decimal("40.00"),
             ),
         ])
         cls.role.permissions = EXPENSE_SCOPES

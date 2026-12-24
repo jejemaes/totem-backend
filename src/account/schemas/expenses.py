@@ -23,7 +23,10 @@ from .accounts import AccountDisplayNameSchema
 # API Schemas
 # ----------------------------------------------------
 
-EXPENSE_FIELDS = ["name", "reference", "date", "due_date", "contact", "account", "category", "description", "amount_total", "currency_code"]
+EXPENSE_FIELDS = [
+    "type", "name", "reference", "date", "due_date", "contact", "account", "category", "description",
+    "amount_subtotal", "amount_tax", "currency_code",
+]
 
 
 class ExpenseDisplayNameSchema(ModelSchema):
@@ -46,6 +49,7 @@ class ExpenseSchema(ModelSchema):
             *EXPENSE_FIELDS,
             "file_content",
             "file_mimetype",
+            "amount_total",
             "amount_paid",
             "amount_residual",
             "payment_status",
@@ -100,7 +104,7 @@ class ExpenseUpdateSchema(ModelSchema):
 # the reset, confirm and cancel actions only. No `file_content` in the
 # update schema: `queryset.update()` skips `FileField.pre_save`, so a new file
 # would never reach the storage. `file_mimetype` and the paid amounts are in no
-# write schema: derived.
+# write schema: derived. Neither is `amount_total`, the subtotal plus the tax.
 
 # ----------------------------------------------------
 # Filters Schemas
@@ -138,6 +142,12 @@ class ExpenseFilterSchema(FilterSchema):
         q="status",
         title="Status",
         description="Comma-separated statuses (`draft`, `done`, `cancelled`).",
+    )
+    type: MultiValue(str, allow_null=False) = Field(
+        None,
+        q="type",
+        title="Type",
+        description="Comma-separated types (`invoice`, `receipt`).",
     )
     payment_status: MultiValue(str, allow_null=False) = Field(
         None,

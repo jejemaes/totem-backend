@@ -48,7 +48,8 @@ class ExpenseServiceTest(ExpenseServiceCommonMixin, MediaRootTestMixin, ServiceT
         "date": "2026-10-01",
         "contact": CONTACT_TOBOLD_ID,
         "account": ACCOUNT_BREE_ID,
-        "amount_total": "12.50",
+        "amount_subtotal": "10.00",
+        "amount_tax": "2.50",
     }
 
     def setUp(self):
@@ -75,7 +76,8 @@ class ExpenseServiceTest(ExpenseServiceCommonMixin, MediaRootTestMixin, ServiceT
         self.assertEqual(expense.number, "EXP/2026/00003")
         self.assertEqual(expense.file_mimetype, mimetype)
         self.assertEqual(bool(expense.file_content), upload is not None)
-        self.assertEqual((expense.currency_code, expense.status), ("EUR", "draft"))
+        self.assertEqual((expense.currency_code, expense.status, expense.type), ("EUR", "draft", "invoice"))
+        self.assertEqual(expense.amount_total, Decimal("12.50"))
         self.assertEqual(
             (expense.amount_paid, expense.amount_residual, expense.payment_status),
             (Decimal("0"), Decimal("12.50"), "not_paid"),
@@ -91,14 +93,20 @@ class ExpenseServiceTest(ExpenseServiceCommonMixin, MediaRootTestMixin, ServiceT
             (expense.number, expense.status, expense.date, expense.contact_id, expense.account_id, expense.amount_total),
             ("EXP/2026/00003", "draft", None, None, None, None),
         )
+        # No subtotal, no total.
+        self.assertEqual(
+            (expense.amount_subtotal, expense.amount_tax, expense.amount_residual), (None, Decimal("0"), None)
+        )
 
     @parameterized.expand(
         [
             ("a text file", {"file_content": SimpleUploadedFile("bill.txt", b"owed")}, "file_content"),
             ("an svg", {"file_content": SimpleUploadedFile("bill.svg", b"<svg/>")}, "file_content"),
             ("in the future", {"date": "2026-10-16"}, "date"),
-            ("a zero total", {"amount_total": "0"}, "amount_total"),
-            ("a negative total", {"amount_total": "-1"}, "amount_total"),
+            ("a zero total", {"amount_subtotal": "0", "amount_tax": "0"}, "amount_subtotal"),
+            # A credit may bring the subtotal under zero, not the total.
+            ("a negative total", {"amount_subtotal": "-3", "amount_tax": "2.50"}, "amount_subtotal"),
+            ("a negative tax", {"amount_tax": "-1"}, "amount_tax"),
             # The expense is on BREE.
             ("a category of another account", {"category": CATEGORY_SHIRE_ID}, "category"),
         ]
@@ -129,14 +137,18 @@ class ExpenseServiceTest(ExpenseServiceCommonMixin, MediaRootTestMixin, ServiceT
 
     def test_update(self):
         count, _queryset = async_to_sync(self.service.update)(
-            {"id": EXPENSE_ALE_ID}, ExpenseUpdateSchema(amount_total="30.00", due_date="2026-11-30")
+            {"id": EXPENSE_ALE_ID},
+            ExpenseUpdateSchema(type="receipt", amount_tax="5.00", due_date="2026-11-30"),
         )
 
         self.assertEqual(count, 1)
         expense = Expense.objects.get(pk=EXPENSE_ALE_ID)
-        self.assertEqual((expense.amount_total, expense.due_date), (Decimal("30.00"), date(2026, 11, 30)))
-        # Generated: follows the total in the very UPDATE.
-        self.assertEqual(expense.amount_residual, Decimal("30.00"))
+        self.assertEqual((expense.type, expense.due_date), ("receipt", date(2026, 11, 30)))
+        # Generated: follow the subtotal and the tax in the very UPDATE.
+        self.assertEqual(
+            (expense.amount_subtotal, expense.amount_tax, expense.amount_total, expense.amount_residual),
+            (Decimal("40.00"), Decimal("5.00"), Decimal("45.00"), Decimal("45.00")),
+        )
         # The number is not written by an update.
         self.assertEqual(expense.number, "EXP/2026/00002")
 
@@ -174,7 +186,8 @@ class ExpenseServiceTest(ExpenseServiceCommonMixin, MediaRootTestMixin, ServiceT
                 ("contact", CONTACT_TOBOLD_ID),
                 ("account", ACCOUNT_BREE_ID),
                 ("category", CATEGORY_GENERAL_ID),
-                ("amount_total", "12.00"),
+                ("amount_subtotal", "12.00"),
+                ("amount_tax", "1.00"),
                 ("currency_code", "USD"),
             ]
         ]
@@ -196,7 +209,7 @@ class ExpenseServiceTest(ExpenseServiceCommonMixin, MediaRootTestMixin, ServiceT
     def test_update_not_locked(self, status):
         # What its movement does not copy.
         Expense.objects.filter(pk=EXPENSE_ALE_ID).update(status=status)
-        payload = {"reference": "ALE-2", "due_date": "2026-11-30", "description": "For the party"}
+        payload = {"type": "receipt", "reference": "ALE-2", "due_date": "2026-11-30", "description": "For the party"}
 
         async_to_sync(self.service.update)({"id": EXPENSE_ALE_ID}, ExpenseUpdateSchema(**payload))
 

@@ -50,7 +50,7 @@ class PaymentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         super().setUpTestData()
         cls.expense = Expense.objects.create(
             id=EXPENSE_ID1, name="Pipe-weed", date="2026-10-15", status="done", contact=cls.contact_tobold,
-            account=cls.account_shire, amount_total=Decimal("100.00"),
+            account=cls.account_shire, amount_subtotal=Decimal("100.00"),
         )
         cls.method_bank = PaymentMethod.objects.create(
             id=METHOD_BANK_ID, code="BANK", name="Bank", type="bank", iban="FR7630006000011234567890189"

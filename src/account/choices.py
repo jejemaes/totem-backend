@@ -11,6 +11,11 @@ class ExpenseStatus(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+class ExpenseType(models.TextChoices):
+    INVOICE = "invoice", "Invoice"
+    RECEIPT = "receipt", "Receipt"
+
+
 class ExpensePaymentStatus(models.TextChoices):
     NOT_PAID = "not_paid", "Not Paid"
     PARTIALLY_PAID = "partially_paid", "Partially Paid"
