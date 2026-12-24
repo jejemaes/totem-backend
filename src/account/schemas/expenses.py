@@ -42,6 +42,7 @@ class ExpenseSchema(ModelSchema):
         fields = [
             "id",
             "number",
+            "status",
             *EXPENSE_FIELDS,
             "file_content",
             "file_mimetype",
@@ -73,7 +74,8 @@ class ExpenseCreateSchema(ModelSchema):
     class Meta:
         model = Expense
         fields = [*EXPENSE_FIELDS, "file_content"]
-        optional_fields = ["name", "reference", "due_date", "category", "description", "currency_code", "file_content"]
+        # All of them: a draft may be incomplete, `confirm` requires what it needs.
+        optional_fields = "__all__"
 
 
 class ExpenseCreateFormSchema(ModelSchema):
@@ -84,7 +86,7 @@ class ExpenseCreateFormSchema(ModelSchema):
     class Meta:
         model = Expense
         fields = EXPENSE_FIELDS
-        optional_fields = ["name", "reference", "due_date", "category", "description", "currency_code"]
+        optional_fields = "__all__"
 
 
 class ExpenseUpdateSchema(ModelSchema):
@@ -94,7 +96,8 @@ class ExpenseUpdateSchema(ModelSchema):
         optional_fields = "__all__"
 
 
-# No `number` in any write schema: assigned at creation. No `file_content` in the
+# No `number` in any write schema: assigned at creation. No `status`: changed by
+# the reset, confirm and cancel actions only. No `file_content` in the
 # update schema: `queryset.update()` skips `FileField.pre_save`, so a new file
 # would never reach the storage. `file_mimetype` and the paid amounts are in no
 # write schema: derived.
@@ -105,6 +108,13 @@ class ExpenseUpdateSchema(ModelSchema):
 
 
 class ExpenseFilterSchema(FilterSchema):
+    # The selection of the reset, confirm and cancel actions, above all.
+    id: MultiValue(str, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the expenses.",
+    )
     contact: MultiValue(str, allow_null=False) = Field(
         None,
         q="contact__id",
@@ -122,6 +132,12 @@ class ExpenseFilterSchema(FilterSchema):
         q="category__id",
         title="Default Category",
         description="Comma-separated identifiers of the categories, `null` for the expenses without one.",
+    )
+    status: MultiValue(str, allow_null=False) = Field(
+        None,
+        q="status",
+        title="Status",
+        description="Comma-separated statuses (`draft`, `done`, `cancelled`).",
     )
     payment_status: MultiValue(str, allow_null=False) = Field(
         None,

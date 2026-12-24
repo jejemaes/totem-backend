@@ -6,10 +6,11 @@ from ninja.errors import ValidationError
 from ninja.files import UploadedFile
 
 from authentication.authenticators import ApiKeyAuth, JWTAuth
-from core.api import DisplayNameModelControllerMixin, GroupByModelControllerMixin, ModelController
+from core.api import DisplayNameModelControllerMixin, GroupByModelControllerMixin, ModelController, route
+from core.services import ServiceValidationMultiError
 from payment.api.mixins import PaymentTargetModelControllerMixin
 from totem.api import api_v1
-from user.security import TokenHasScopePermissionModelControllerMixin
+from user.security import TokenHasScopePermission, TokenHasScopePermissionModelControllerMixin
 from account.schemas import (
     ExpenseCreateFormSchema,
     ExpenseCreateSchema,
@@ -38,6 +39,10 @@ class ExpenseController(
     The payments of an expense are listed under it, `/{id}/payments/`, with its
     `read` scope; registered, changed and deleted there with its `update` scope,
     since paying an expense changes it.
+
+    Its status changes through `/confirm/`, `/reset/` and `/cancel/`, on the
+    expenses their body selects -- the filters of the list, at least one -- all or
+    nothing, with its `update` scope; see `ExpenseService.confirm`.
     """
 
     api = api_v1
@@ -75,6 +80,55 @@ class ExpenseController(
     payment_create_request_schema = ExpensePaymentCreateSchema
     payment_update_request_schema = ExpensePaymentUpdateSchema
     payment_response_schema = ExpensePaymentSchema
+
+    # Status
+
+    # Written in the class body, so registered before `/{id}/` (see
+    # `BaseController.add_routes_to`); a POST would not collide anyway.
+    @route.post(
+        "/confirm/",
+        response={204: None},
+        permissions=[TokenHasScopePermission(["totem.expense.update"])],
+        operation_id="expenseConfirm",
+        summary="Confirm Expenses",
+        tags=["Expense"],
+    )
+    async def confirm(self, request, filters: ExpenseFilterSchema):
+        """Make the selected draft expenses done, booking their movement."""
+        return await self._set_status(request, "confirm", filters)
+
+    @route.post(
+        "/reset/",
+        response={204: None},
+        permissions=[TokenHasScopePermission(["totem.expense.update"])],
+        operation_id="expenseReset",
+        summary="Reset Expenses to Draft",
+        tags=["Expense"],
+    )
+    async def reset(self, request, filters: ExpenseFilterSchema):
+        """Take the selected done expenses back to draft, deleting their movement."""
+        return await self._set_status(request, "reset", filters)
+
+    @route.post(
+        "/cancel/",
+        response={204: None},
+        permissions=[TokenHasScopePermission(["totem.expense.update"])],
+        operation_id="expenseCancel",
+        summary="Cancel Expenses",
+        tags=["Expense"],
+    )
+    async def cancel(self, request, filters: ExpenseFilterSchema):
+        """Cancel the selected draft or done expenses, deleting their movement."""
+        return await self._set_status(request, "cancel", filters)
+
+    async def _set_status(self, request, action, filters):
+        service = request.env.get(self.service)
+        try:
+            await getattr(service, action)(filters)
+        except ServiceValidationMultiError as exc:
+            # Keyed by the expense refused, in `ctx.key`; located on the body.
+            raise self.service_validation_error_to_api_error(exc, ExpenseSchema, loc_path=["body", "filters"])
+        return 204, None
 
     # Create, multipart
 

@@ -46,20 +46,19 @@ class ExpensePaymentsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         super().setUpTestData()
         cls.expense, cls.expense_other = Expense.objects.bulk_create([
             Expense(
-                id=EXPENSE_ID1, date="2026-10-15", contact=cls.contact_tobold, account=cls.account_shire,
-                amount_total=Decimal("100.00"),
+                id=EXPENSE_ID1, date="2026-10-15", status="done", contact=cls.contact_tobold,
+                account=cls.account_shire, amount_total=Decimal("100.00"),
             ),
             Expense(
-                id=EXPENSE_ID2, date="2026-10-15", contact=cls.contact_lobelia, account=cls.account_shire,
-                amount_total=Decimal("40.00"),
+                id=EXPENSE_ID2, date="2026-10-15", status="done", contact=cls.contact_lobelia,
+                account=cls.account_shire, amount_total=Decimal("40.00"),
             ),
         ])
         Expense.objects.refresh_computed()
         cls.method_bank = PaymentMethod.objects.create(
             id=METHOD_BANK_ID, code="BANK", name="Bank", type="bank", iban="FR7630006000011234567890189"
         )
-        # Written past the service: done, but no movement booked; the routes book
-        # it on the first write.
+        # Written past the service: done; a payment of an expense books no movement.
         cls.payment = Payment.objects.create(
             id=PAYMENT_ID1, date="2026-10-16", amount=Decimal("10.00"), direction="outgoing", state="done",
             payment_method=cls.method_bank, target_type="expense", expense=cls.expense,
@@ -187,8 +186,7 @@ class ExpensePaymentsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             (payment.target_type, payment.expense_id, payment.direction, payment.contact_id),
             ("expense", EXPENSE_ID1, "outgoing", self.contact_tobold.pk),
         )
-        movement = AccountMovement.objects.get(pk=payment.account_movement_id)
-        self.assertEqual((movement.account_id, movement.amount), (ACCOUNT_ID1, Decimal("-60.00")))
+        self.assertIsNone(payment.account_movement_id)
         self.assertEqual(Expense.objects.get(pk=EXPENSE_ID1).payment_status, "partially_paid")
         self.assert_api_format(response.json(), payment)
 
@@ -258,7 +256,6 @@ class ExpensePaymentsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(response.status_code, 200, response.json())
         payment = Payment.objects.get(pk=PAYMENT_ID1)
         self.assertEqual(payment.amount, Decimal("25.00"))
-        self.assertEqual(payment.account_movement.amount, Decimal("-25.00"))
         self.assert_api_format(response.json(), payment)
 
     @parameterized.expand(
@@ -308,16 +305,11 @@ class ExpensePaymentsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     # ------------------------------------------
 
     def test_payment_cancel_response(self):
-        # Booked first, so that cancelling it takes something back.
-        self.do_request("PATCH", self.url_detail, data={"reference": "TRF-1"})
-        movement_id = Payment.objects.get(pk=PAYMENT_ID1).account_movement_id
-
         response = self.do_request("DELETE", self.url_detail)
 
         self.assertEqual(response.status_code, 204)
         # Cancelled, not deleted: the payment stays, as a trace.
         self.assertEqual(Payment.objects.get(pk=PAYMENT_ID1).state, "cancelled")
-        self.assertFalse(AccountMovement.objects.filter(pk=movement_id).exists())
         self.assertEqual(Expense.objects.get(pk=EXPENSE_ID1).payment_status, "not_paid")
         # Out of reach of the routes now: a second DELETE finds nothing.
         self.assertEqual(self.do_request("DELETE", self.url_detail).status_code, 404)
