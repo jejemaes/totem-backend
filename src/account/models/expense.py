@@ -5,7 +5,7 @@ from django.db import connection, models, transaction
 from django.db.models import Case, F, Q, Sum, Value, When
 from django.utils import timezone
 
-from account.choices import ExpensePaymentStatus, ExpenseStatus
+from account.choices import ExpensePaymentStatus, ExpenseStatus, ExpenseType
 from base.choices import CurrencyCode
 from base.files.paths import RecordPath
 from base.files.storages import PrivateMediaFileSystemStorage
@@ -108,7 +108,8 @@ class Expense(CleanupFileModelMixin, models.Model):
         db_index=True,
         help_text="Changed by the reset, confirm and cancel actions only.",
     )
-    # Nullable, as the contact, the account and the total: a draft is captured
+    type = models.CharField("Type", max_length=16, choices=ExpenseType.choices, default=ExpenseType.INVOICE)
+    # Nullable, as the contact, the account and the subtotal: a draft is captured
     # before it is complete; confirming it requires them.
     date = models.DateField("Date", null=True, blank=True, db_index=True)
     due_date = models.DateField("Due Date", null=True, blank=True)
@@ -143,7 +144,24 @@ class Expense(CleanupFileModelMixin, models.Model):
         help_text="The category of the movement it books; editable on the movement.",
     )
     description = models.TextField("Description", null=True, blank=True)
-    amount_total = models.DecimalField("Total Amount", max_digits=19, decimal_places=2, null=True, blank=True)
+    amount_subtotal = models.DecimalField(
+        "Subtotal", max_digits=19, decimal_places=2, null=True, blank=True,
+        help_text="Total charges and credits before tip and tax, if applicable.",
+    )
+    # Not nullable, unlike the subtotal: most receipts carry no tax line, and a
+    # NULL tax would make the total NULL.
+    amount_tax = models.DecimalField(
+        "Tax Amount", max_digits=19, decimal_places=2, default=Decimal("0"), help_text="Amount of taxes.",
+    )
+    # Reads its own row only: a generated column, NULL while the subtotal is.
+    amount_total = ComputedField(
+        "Total Amount",
+        output_field=amount_field(),
+        annotation_method=lambda: F("amount_subtotal") + F("amount_tax"),
+        depends_on=["amount_subtotal", "amount_tax"],
+        stored=True,
+        help_text="Subtotal plus taxes.",
+    )
     currency_code = models.CharField(
         "Currency", max_length=3, choices=CurrencyCode.choices, default=CurrencyCode.EUR
     )
@@ -175,12 +193,13 @@ class Expense(CleanupFileModelMixin, models.Model):
         help_text="Sum of the done payments of the expense.",
     )
     # Both read their own row only: generated columns, recomputed by PostgreSQL
-    # in the very UPDATE refreshing `amount_paid`.
+    # in the very UPDATE refreshing `amount_paid`. On the subtotal and the tax,
+    # not on `amount_total`: a generated column cannot read another one.
     amount_residual = ComputedField(
         "Amount Due",
         output_field=amount_field(),
-        annotation_method=lambda: F("amount_total") - F("amount_paid"),
-        depends_on=["amount_total", "amount_paid"],
+        annotation_method=lambda: F("amount_subtotal") + F("amount_tax") - F("amount_paid"),
+        depends_on=["amount_subtotal", "amount_tax", "amount_paid"],
         stored=True,
         help_text="Total amount minus the amount paid.",
     )
@@ -190,10 +209,10 @@ class Expense(CleanupFileModelMixin, models.Model):
         annotation_method=lambda: Case(
             # NULL is the value of a row not refreshed yet: nothing paid.
             When(Q(amount_paid__isnull=True) | Q(amount_paid__lte=0), then=Value(ExpensePaymentStatus.NOT_PAID)),
-            When(amount_paid__gte=F("amount_total"), then=Value(ExpensePaymentStatus.PAID)),
+            When(amount_paid__gte=F("amount_subtotal") + F("amount_tax"), then=Value(ExpensePaymentStatus.PAID)),
             default=Value(ExpensePaymentStatus.PARTIALLY_PAID),
         ),
-        depends_on=["amount_total", "amount_paid"],
+        depends_on=["amount_subtotal", "amount_tax", "amount_paid"],
         stored=True,
     )
 
@@ -216,6 +235,11 @@ class Expense(CleanupFileModelMixin, models.Model):
                 condition=Q(amount_total__gt=0),
                 name="expense_amount_total_positive",
                 violation_error_message="The total amount must be positive.",
+            ),
+            models.CheckConstraint(
+                condition=Q(amount_tax__gte=0),
+                name="expense_amount_tax_positive",
+                violation_error_message="The tax amount cannot be negative.",
             ),
         ]
 

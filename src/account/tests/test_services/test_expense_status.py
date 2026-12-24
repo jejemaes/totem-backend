@@ -47,7 +47,7 @@ class ExpenseStatusServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, 
         Expense.objects.bulk_create([
             Expense(
                 id=EXPENSE_MUSHROOMS_ID, name="Mushrooms", date=LEDGER_DATE, contact=cls.contact_tobold,
-                account=cls.account_shire, category=cls.category_shire, amount_total=Decimal("25.00"),
+                account=cls.account_shire, category=cls.category_shire, amount_subtotal=Decimal("25.00"),
             ),
             Expense(id=EXPENSE_SCAN_ID),
         ])
@@ -88,7 +88,7 @@ class ExpenseStatusServiceTest(PaymentServiceCommonMixin, ServiceTestCaseMixin, 
             async_to_sync(self.service.confirm)({"id": EXPENSE_SCAN_ID})
 
         self.assertEqual(
-            set(context.exception.dict()[EXPENSE_SCAN_ID]), {"name", "date", "contact", "account", "amount_total"}
+            set(context.exception.dict()[EXPENSE_SCAN_ID]), {"name", "date", "contact", "account", "amount_subtotal"}
         )
         self.assertEqual(Expense.objects.get(pk=EXPENSE_SCAN_ID).status, "draft")
 

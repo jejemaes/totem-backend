@@ -567,7 +567,7 @@ class AccountMovementAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     def test_update_booked_movement(self, label, data, status_code, error_field):
         # Booked from an expense: its amount, date and reference are the expense's.
         expense = Expense.objects.create(
-            date="2026-10-15", contact=self.contact_tobold, account=self.account_shire, amount_total=Decimal("100"),
+            date="2026-10-15", contact=self.contact_tobold, account=self.account_shire, amount_subtotal=Decimal("100"),
         )
         AccountMovement.objects.filter(pk=MOVEMENT_ID3).update(origin_type="expense", expense=expense)
 

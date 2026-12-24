@@ -29,7 +29,8 @@ EXPENSE_ID2 = "01JV0000000000000000000002"
 
 EXPENSE_FIELDS = [
     "id", "number", "status", "name", "reference", "date", "due_date", "contact", "account", "category", "description",
-    "amount_total", "currency_code", "file_content", "file_mimetype", "amount_paid",
+    "type", "amount_subtotal", "amount_tax", "amount_total", "currency_code", "file_content", "file_mimetype",
+    "amount_paid",
     "amount_residual", "payment_status", "create_date", "update_date",
 ]
 
@@ -52,11 +53,11 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         cls.expense_pipeweed, cls.expense_ale = Expense.objects.bulk_create([
             Expense(
                 id=EXPENSE_ID1, name="Pipe-weed", reference="OLD-TOBY-7", date="2026-10-15", contact=cls.contact_tobold,
-                account=cls.account_shire, category=cls.category_shire, amount_total=Decimal("100.00"),
+                account=cls.account_shire, category=cls.category_shire, amount_subtotal=Decimal("100.00"),
             ),
             Expense(
                 id=EXPENSE_ID2, date="2026-09-01", status="done", contact=cls.contact_lobelia,
-                account=cls.account_bree, amount_total=Decimal("40.00"), currency_code="USD",
+                account=cls.account_bree, amount_subtotal=Decimal("40.00"), currency_code="USD",
             ),
         ])
         Expense.objects.refresh_computed()
@@ -70,7 +71,9 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         "date": "2026-10-18",
         "contact": CONTACT_TOBOLD_ID,
         "account": ACCOUNT_ID1,
-        "amount_total": "25.00",
+        "type": "receipt",
+        "amount_subtotal": "20.00",
+        "amount_tax": "5.00",
         "reference": "OLD-TOBY-8",
         "name": "More pipe-weed",
         "category": CATEGORY_SHIRE_ID,
@@ -94,6 +97,8 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         [
             ("not paid", {"payment_status": "not_paid"}, [EXPENSE_ID1, EXPENSE_ID2]),
             ("draft", {"status": "draft"}, [EXPENSE_ID1]),
+            ("receipt", {"type": "receipt"}, []),
+            ("invoice", {"type": "invoice"}, [EXPENSE_ID1, EXPENSE_ID2]),
             ("draft or done", {"status": "draft,done"}, [EXPENSE_ID1, EXPENSE_ID2]),
             ("by id", {"id": EXPENSE_ID2}, [EXPENSE_ID2]),
             ("paid", {"payment_status": "paid"}, []),
@@ -142,8 +147,14 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         expense = Expense.objects.get(pk=response.json()["id"])
         self.assertEqual((expense.status, expense.contact_id, expense.amount_total), ("draft", None, None))
         self.assertEqual(
-            {name: response.json()[name] for name in ("date", "contact", "account", "category", "amount_total")},
-            {"date": None, "contact": None, "account": None, "category": None, "amount_total": None},
+            {
+                name: response.json()[name]
+                for name in ("date", "contact", "account", "category", "amount_subtotal", "amount_total")
+            },
+            {
+                "date": None, "contact": None, "account": None, "category": None, "amount_subtotal": None,
+                "amount_total": None,
+            },
         )
         self.assertEqual(set(EXPENSE_FIELDS), set(response.json()))
 
@@ -163,7 +174,8 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
     @parameterized.expand(
         [
             ("a text file", {"file_content": SimpleUploadedFile("bill.txt", b"owed")}, ["file", "file_content"]),
-            ("a negative total", {"amount_total": "-3"}, ["form", "amount_total"]),
+            ("a negative total", {"amount_subtotal": "-6"}, ["form", "amount_subtotal"]),
+            ("an unknown type", {"type": "bill"}, ["form", "type"]),
             ("an unknown contact", {"contact": "01JK0000000000000000000099"}, ["form", "contact"]),
             # The expense is on SHIRE.
             ("a category of another account", {"category": CATEGORY_BREE_ID}, ["form", "category"]),
@@ -198,7 +210,7 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
     # ------------------------------------------
 
     def test_update_response(self):
-        response = self.do_request("PATCH", self.url_detail, data={"amount_total": "80.00"})
+        response = self.do_request("PATCH", self.url_detail, data={"amount_subtotal": "70.00", "amount_tax": "10.00"})
 
         self.assertEqual(response.status_code, 200, response.json())
         expense = Expense.objects.get(pk=EXPENSE_ID1)
@@ -222,7 +234,7 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
 
     @parameterized.expand(
         [
-            ("a locked field", {"amount_total": "30.00"}, 422),
+            ("a locked field", {"amount_subtotal": "30.00"}, 422),
             ("an editable one", {"reference": "ALE-2"}, 200),
         ]
     )
@@ -235,7 +247,7 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
             self.assertEqual(
                 response.json()["detail"],
                 [{
-                    "type": "validation_error", "loc": ["body", "request_body", "amount_total"],
+                    "type": "validation_error", "loc": ["body", "request_body", "amount_subtotal"],
                     "msg": "A done expense cannot change: reset it to draft first.", "ctx": {"key": EXPENSE_ID2},
                 }],
             )
@@ -269,11 +281,11 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         fields = fields or EXPENSE_FIELDS
 
         for name in (
-            "id", "number", "status", "name", "reference", "description", "currency_code", "file_mimetype",
+            "id", "number", "status", "type", "name", "reference", "description", "currency_code", "file_mimetype",
             "payment_status",
         ):
             self.assertEqual(api_data[name], getattr(obj, name))
-        for name in ("amount_total", "amount_paid", "amount_residual"):
+        for name in ("amount_subtotal", "amount_tax", "amount_total", "amount_paid", "amount_residual"):
             self.assertEqual(Decimal(api_data[name]), getattr(obj, name))
         self.assertEqual(api_data["date"], obj.date.isoformat())
         self.assertEqual(api_data["contact"]["id"], obj.contact_id)

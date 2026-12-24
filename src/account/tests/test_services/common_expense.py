@@ -29,11 +29,11 @@ class ExpenseServiceCommonMixin(AccountMovementServiceCommonMixin):
             Expense(
                 id=EXPENSE_PIPEWEED_ID, name="Pipe-weed", reference="OLD-TOBY-7", date=LEDGER_DATE, status="done",
                 contact=cls.contact_tobold, account=cls.account_shire, category=cls.category_shire,
-                amount_total=Decimal("100.00"),
+                amount_subtotal=Decimal("100.00"),
             ),
             Expense(
                 id=EXPENSE_ALE_ID, name="Ale", date=LEDGER_DATE, status="done", contact=cls.contact_lobelia,
-                account=cls.account_bree, amount_total=Decimal("40.00"), currency_code="USD",
+                account=cls.account_bree, amount_subtotal=Decimal("40.00"), currency_code="USD",
             ),
         ])
         Expense.objects.refresh_computed()

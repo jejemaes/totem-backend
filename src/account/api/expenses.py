@@ -65,7 +65,8 @@ class ExpenseController(
     list_filter_schema: FilterSchema = ExpenseFilterSchema
     # The paid amounts are stored columns, so they can be ordered by.
     list_ordering_fields = [
-        "number", "date", "due_date", "amount_total", "amount_paid", "amount_residual", "create_date",
+        "number", "date", "due_date", "amount_subtotal", "amount_tax", "amount_total", "amount_paid",
+        "amount_residual", "create_date",
     ]
     list_ordering_default_fields = ["-date", "-number"]
 
