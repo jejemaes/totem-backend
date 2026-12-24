@@ -16,6 +16,11 @@ class CoreConfig(AppConfig):
         # except ImportError:
         #     pass
 
+        # The configuration parameters every app declares (`base.configuration`).
+        # Before `api`: the configuration controller builds its schemas from them
+        # when it is imported, and freezes the registry.
+        autodiscover_modules('config')
+
         # Since we register controller of django ninja extra in all `api` python module of each
         # django application, they need to loaded. In native django ninja, the route is
         # populated by importing every `api.py` file. This is not the case with controllers.

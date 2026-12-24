@@ -168,12 +168,16 @@ whose `model` is `None`.
 ## Startup wiring
 
 `core` is **last** in `INSTALLED_APPS` on purpose. `CoreConfig.ready()` runs, in
-order: `autodiscover_modules('api')`, `('html_widget')`, `('services')`, then
-`ServiceRegistry.validate()` and `validate_controllers()`.
+order: `autodiscover_modules('config')`, `('api')`, `('html_widget')`,
+`('services')`, then `ServiceRegistry.validate()` and `validate_controllers()`.
 
 Two things follow. A registry filled by an autodiscovery pass that runs *after*
 `('api')` is empty while API schemas are being built — see the `choices` entry in
-`pitfalls.md`. And because these checks run in `ready()`, they run for every
+`pitfalls.md`. That is why `('config')` runs first: an app's `config.py` declares
+its configuration parameters (`base.configuration.register_configuration(name,
+django_field)`), and `base/api/configuration.py` builds the `/configuration/`
+schemas from them at import, then freezes the registry — a parameter registered
+anywhere else raises. And because these checks run in `ready()`, they run for every
 management command: a cross-layer inconsistency breaks `migrate` itself, not just
 a test.
 
@@ -186,6 +190,7 @@ src/<app>/
   schemas/           one file per resource (plural), __init__.py star-imports
   api/               one controller file per resource, __init__.py star-imports
   services.py        every service of the app, one module
+  config.py          register_configuration() calls (optional)
   security.py        register_permission() calls + BaseRule classes
   admin.py           django admin
   urls.py / views/   only for apps with server-rendered pages
