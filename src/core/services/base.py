@@ -25,6 +25,49 @@ if t.TYPE_CHECKING:
 ModelT = t.TypeVar("ModelT", bound=models.Model)
 
 
+def validate_field_value(field: models.Field, val: t.Any) -> None:
+    """Enforce the rules a django field declares on one supplied value.
+
+    Raises `django.core.exceptions.ValidationError`. Shared by every write path
+    holding values keyed by a django field: `ServiceBase.to_internal_values`, and
+    the configuration parameters of `base`, whose fields belong to no model.
+    """
+    field.run_validators(val)
+    # `run_validators` covers `validators=[...]` and nothing else: `choices`, `null`
+    # and `blank` live in `Field.validate()`, which is only ever reached through
+    # `full_clean()` -- and no write path here calls it. A client patching a
+    # `choices` field with a value outside the vocabulary, or `null` into a NOT NULL
+    # column, would otherwise surface as a generic integrity error, and a value with
+    # no database constraint behind it would not fail at all.
+    #
+    # Per supplied value, and *not* `instance.full_clean()` before `bulk_create`.
+    # Both write paths pass through here, so one place covers create and update; and
+    # the instance is deliberately incomplete at that point, because this codebase
+    # derives values inside `QuerySet.bulk_create` rather than in `save()`
+    # (`MediaQuerySet` fills `checksum`/`mimetype`/`name` there). Cleaning the
+    # instance first reports every one of those as blank -- an error about a field
+    # the caller was never meant to send.
+    #
+    # Relational fields are skipped, and that is the whole reason this is not a bare
+    # `field.validate()` on everything: `ForeignKey.validate()` looks the related
+    # row up through `_base_manager` -- unscoped -- which would both duplicate the
+    # relation resolution of the caller and answer "exists" for a record the acting
+    # user may not see, defeating the point of `RelationNotFound`.
+    #
+    # `model_instance=None` is safe: `Field.validate()` never touches it, and the
+    # subclasses that do are exactly the relational ones excluded here.
+    #
+    # A relation still gets the null check of `Field.validate()`, which needs no
+    # lookup: without it a `null` on a NOT NULL relation reaches the database and
+    # comes back as an integrity error naming no field. Only for a column: a
+    # many-to-many has none, and a creation hands it `None` for "not given".
+    if field.is_relation:
+        if val is None and field.concrete and not field.many_to_many and not field.null:
+            raise exceptions.ValidationError(field.error_messages["null"], code="null")
+    else:
+        field.validate(val, None)
+
+
 class Service:
     """Root of the service layer: what every service holds, model-bound or not."""
 
@@ -261,51 +304,7 @@ class ServiceBase(Service, t.Generic[ModelT]):
                 for key, val in item.items():
                     try:
                         field = self.model._meta.get_field(key)
-                        field.run_validators(val)
-                        # `run_validators` covers `validators=[...]` and nothing
-                        # else: `choices`, `null` and `blank` live in
-                        # `Field.validate()`, which is only ever reached through
-                        # `full_clean()` -- and no write path here calls it. A
-                        # client patching a `choices` field with a value outside
-                        # the vocabulary, or `null` into a NOT NULL column, would
-                        # otherwise surface as a generic integrity error, and a
-                        # value with no database constraint behind it would not
-                        # fail at all.
-                        #
-                        # Per supplied value, and *not* `instance.full_clean()`
-                        # before `bulk_create`. Both write paths pass through
-                        # here, so one place covers create and update; and the
-                        # instance is deliberately incomplete at that point,
-                        # because this codebase derives values inside
-                        # `QuerySet.bulk_create` rather than in `save()`
-                        # (`MediaQuerySet` fills `checksum`/`mimetype`/`name`
-                        # there). Cleaning the instance first reports every one
-                        # of those as blank -- an error about a field the caller
-                        # was never meant to send.
-                        #
-                        # Relational fields are skipped, and that is the whole
-                        # reason this is not a bare `field.validate()` on
-                        # everything: `ForeignKey.validate()` looks the related
-                        # row up through `_base_manager` -- unscoped -- which
-                        # would both duplicate the relation resolution below and
-                        # answer "exists" for a record the acting user may not
-                        # see, defeating the point of `RelationNotFound`.
-                        #
-                        # `model_instance=None` is safe: `Field.validate()` never
-                        # touches it, and the subclasses that do are exactly the
-                        # relational ones excluded here.
-                        #
-                        # A relation still gets the null check of
-                        # `Field.validate()`, which needs no lookup: without it a
-                        # `null` on a NOT NULL relation reaches the database and
-                        # comes back as an integrity error naming no field. Only
-                        # for a column: a many-to-many has none, and a creation
-                        # hands it `None` for "not given".
-                        if field.is_relation:
-                            if val is None and field.concrete and not field.many_to_many and not field.null:
-                                raise exceptions.ValidationError(field.error_messages["null"], code="null")
-                        else:
-                            field.validate(val, None)
+                        validate_field_value(field, val)
                     except exceptions.ValidationError as exc:
                         suberror.add_message(
                             str(exc),
