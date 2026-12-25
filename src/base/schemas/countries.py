@@ -3,7 +3,7 @@ from typing import Optional
 from ninja import Schema
 from pydantic import Field
 
-from core.api.filters import FilterSchema
+from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from base.models import Country
 
@@ -54,6 +54,12 @@ class CountrySchema(ModelSchema):
 
 
 class CountryFilterSchema(FilterSchema):
+    id: MultiValue(str, allow_null=False) = Field(
+        None,
+        q="code",
+        title="ID",
+        description="Comma-separated identifiers of the countries (their ISO code).",
+    )
     name: Optional[str] = Field(
         None,
         q="name__icontains",

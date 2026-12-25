@@ -1,13 +1,19 @@
 import json
+import typing as t
+import uuid
 from decimal import Decimal
 
 from django.core.exceptions import ImproperlyConfigured
+from django.db import models
 from django.db.models import Q
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from parameterized import parameterized
 from pydantic import Field
+from ulid import ULID
 
-from core.api.filters import FilterSchema, MultiValue
+from core.api.filters import FilterSchema, MultiValue, _MultiValue
+from core.api.validation import _iter_controllers
+from core.orm.fields.scalar import ULIDField
 from core.testing import APITestCaseMixin
 from core.tests.computed_app.models import Category, Line, Order, Product
 from totem.api import api_v1
@@ -141,3 +147,44 @@ class MultiValueFilterSchemaTest(TestCase):
             name: MultiValue(str) = Field(None)
 
         self.assertEqual(Schema(name="a,null").get_filter_expression(), Q(name__in=["a"]) | Q(name__isnull=True))
+
+
+class IdFilterTest(SimpleTestCase):
+    """Every list of the apps takes `?id=<id>,<id>`, typed after the pk of its
+    model: a malformed id is refused (422) rather than matching nothing.
+
+    Declared by hand on each filter schema, like any other filter, rather than
+    added by a base class: this test is what keeps a new resource from
+    forgetting it.
+    """
+
+    def test_every_list_filters_on_id(self):
+        errors = []
+        for controller in _iter_controllers():
+            model, schema = getattr(controller, "model", None), getattr(controller, "list_filter_schema", None)
+            # The controllers of the test apps are fixtures, not resources.
+            if model is None or schema is None or ".tests." in controller.__module__:
+                continue
+            pk = model._meta.pk
+            field = schema.model_fields.get("id")
+            if field is None:
+                errors.append(f"{schema.__name__} ({controller.__name__}) has no `id` filter.")
+                continue
+            marker = next((meta for meta in field.metadata if isinstance(meta, _MultiValue)), None)
+            if marker is None or marker.allow_null:
+                errors.append(f"{schema.__name__}.id is not a `MultiValue(..., allow_null=False)`.")
+                continue
+            item_type = t.get_args(t.get_args(field.annotation)[0])[0]
+            if isinstance(pk, ULIDField):
+                expected = ULID
+            elif isinstance(pk, models.UUIDField):
+                expected = uuid.UUID
+            else:
+                expected = str
+            if item_type is not expected:
+                errors.append(f"{schema.__name__}.id holds {item_type}, the pk of {model.__name__} is a {expected}.")
+            lookup = (field.json_schema_extra or {}).get("q") or "id"
+            if lookup not in ("pk", pk.name):
+                errors.append(f"{schema.__name__}.id filters on {lookup!r}, not on the pk {pk.name!r}.")
+
+        self.assertEqual(errors, [])
