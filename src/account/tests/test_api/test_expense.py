@@ -30,7 +30,7 @@ EXPENSE_ID2 = "01JV0000000000000000000002"
 EXPENSE_FIELDS = [
     "id", "number", "status", "name", "reference", "date", "due_date", "contact", "account", "category", "description",
     "type", "amount_subtotal", "amount_tax", "amount_total", "currency_code", "file_content", "file_mimetype",
-    "amount_paid",
+    "ocr_provider", "ocr_raw_text", "amount_paid",
     "amount_residual", "payment_status", "create_date", "update_date",
 ]
 
@@ -282,7 +282,7 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
 
         for name in (
             "id", "number", "status", "type", "name", "reference", "description", "currency_code", "file_mimetype",
-            "payment_status",
+            "payment_status", "ocr_provider", "ocr_raw_text",
         ):
             self.assertEqual(api_data[name], getattr(obj, name))
         for name in ("amount_subtotal", "amount_tax", "amount_total", "amount_paid", "amount_residual"):

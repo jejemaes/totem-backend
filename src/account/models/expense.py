@@ -5,7 +5,7 @@ from django.db import connection, models, transaction
 from django.db.models import Case, F, Q, Sum, Value, When
 from django.utils import timezone
 
-from account.choices import ExpensePaymentStatus, ExpenseStatus, ExpenseType
+from account.choices import ExpensePaymentStatus, ExpenseStatus, ExpenseType, OcrProvider
 from base.choices import CurrencyCode
 from base.files.paths import RecordPath
 from base.files.storages import PrivateMediaFileSystemStorage
@@ -178,6 +178,21 @@ class Expense(CleanupFileModelMixin, models.Model):
     file_mimetype = models.CharField(
         "File Mimetype", max_length=64, null=True, blank=True, editable=False,
         help_text="Guessed from the name of the uploaded file, for the viewer to pick.",
+    )
+    # Set by `ExpenseService.upload` only, from the provider's answer: in no write
+    # schema. `ocr_data` is that answer untouched, in the provider's own format,
+    # so that a field read wrongly can be read again without a new (billed) call.
+    ocr_provider = models.CharField(
+        "OCR Provider", max_length=16, choices=OcrProvider.choices, null=True, blank=True, editable=False,
+        help_text="The OCR service the expense was read by, when created from a scan.",
+    )
+    ocr_raw_text = models.TextField(
+        "OCR Raw Text", null=True, blank=True, editable=False,
+        help_text="The text the OCR service read on the file.",
+    )
+    ocr_data = models.JSONField(
+        "OCR Data", null=True, blank=True, editable=False,
+        help_text="The raw response of the OCR service.",
     )
 
     # Stored: listed and filtered by. Only the `done` payments count; a pending

@@ -22,6 +22,14 @@ class ExpensePaymentStatus(models.TextChoices):
     PAID = "paid", "Paid"
 
 
+class OcrProvider(models.TextChoices):
+    """The OCR service an expense was read by, when it was created from a scan
+    (`ExpenseService.upload`). One value per provider: `ocr_data` is in its own
+    format."""
+
+    VERYFI = "veryfi", "Veryfi"
+
+
 class MovementOriginType(models.TextChoices):
     """The kind of document a movement was booked from. One foreign key per kind
     on `AccountMovement`, which the `account_movement_origin` constraint ties to
