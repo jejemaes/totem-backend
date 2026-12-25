@@ -466,7 +466,12 @@ class ExpenseService(
     async def _ocr_veryfi_client(self):
         """The Veryfi client, from the three configuration parameters of
         `account/config.py`. The SDK is imported here, not at the top: only an
-        upload needs it."""
+        upload needs it.
+
+        No `username`: the key is a client-scoped one (`vrfk_...`), which the SDK
+        sends as `Authorization: Bearer <key>` from 5.3.0 on. Before, every key
+        went out as the legacy `apikey <username>:<key>`, which Veryfi answers
+        with a 401 for such a key -- whatever the username."""
         params = await self.env.get(ConfigurationParameterService).read_values([
             "account_ocr_veryfi_client_id",
             "account_ocr_veryfi_client_secret",
