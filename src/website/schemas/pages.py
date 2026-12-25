@@ -1,6 +1,7 @@
 from typing import Optional
 
 from pydantic import Field
+from ulid import ULID
 
 from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
@@ -65,6 +66,12 @@ class PageUpdateSchema(ModelSchema):
 
 
 class PageFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the pages.",
+    )
     title: Optional[str] = Field(
         None,
         q="title__icontains",

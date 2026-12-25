@@ -73,6 +73,12 @@ class MenuUpdateSchema(ModelSchema):
 
 
 class MenuFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the menu items.",
+    )
     name: Optional[str] = Field(
         None,
         q="name__icontains",

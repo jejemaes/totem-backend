@@ -1,9 +1,10 @@
 from typing import Optional
 
 from pydantic import Field, field_validator
+from ulid import ULID
 
 from base.validators import compact_bic, compact_iban
-from core.api.filters import FilterSchema
+from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from contact.models import ContactBankAccount
 
@@ -75,6 +76,12 @@ class ContactBankAccountUpdateSchema(_CompactBankIdentifiersMixin, ModelSchema):
 
 
 class ContactBankAccountFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the bank accounts.",
+    )
     search: Optional[str] = Field(
         None,
         q=["iban__icontains", "bic__icontains"],

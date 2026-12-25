@@ -90,6 +90,8 @@ class ExpenseActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("matching nothing", {"date_from": "2027-01-01"}, 204, []),
             ("no filter", {}, 422, []),
             ("an invalid filter", {"date_from": "not a date"}, 422, []),
+            # Refused rather than matching nothing, which would answer 204 having done nothing.
+            ("a malformed id", {"id": "not-a-ulid"}, 422, []),
         ]
     )
     def test_cancel_request(self, label, data, status_code, cancelled_pks):

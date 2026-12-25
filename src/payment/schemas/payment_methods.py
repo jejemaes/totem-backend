@@ -1,6 +1,7 @@
 from typing import Optional
 
 from pydantic import Field, field_validator
+from ulid import ULID
 
 from base.validators import compact_iban
 from core.api.filters import FilterSchema, MultiValue
@@ -61,6 +62,12 @@ class PaymentMethodUpdateSchema(ModelSchema):
 
 
 class PaymentMethodFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the payment methods.",
+    )
     active: Optional[bool] = Field(
         None,
         title="Active",

@@ -25,8 +25,9 @@ from typing import Optional
 
 from ninja.files import UploadedFile
 from pydantic import Field, field_validator
+from ulid import ULID
 
-from core.api.filters import FilterSchema
+from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from website.models import Media
 
@@ -115,6 +116,12 @@ class MediaCreateSchema(ModelSchema):
 
 
 class MediaFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the medias.",
+    )
     name: Optional[str] = Field(
         None,
         q="name__icontains",
@@ -142,7 +149,7 @@ class MediaFilterSchema(FilterSchema):
 
 
 class MediaListFilterSchema(FilterSchema):
-    """The list route's filters: one search box, and nothing else.
+    """The list route's filters: one search box, and the `id` every list has.
 
     Separate from `MediaFilterSchema` rather than a reuse of it. That one is the
     SERVICE's filter surface -- `checksum` is how a caller looks a known file up
@@ -151,6 +158,12 @@ class MediaListFilterSchema(FilterSchema):
     search box. Exposing `checksum` there would publish a lookup nobody typed.
     """
 
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the medias.",
+    )
     search: Optional[str] = Field(
         None,
         q=["name__icontains"],

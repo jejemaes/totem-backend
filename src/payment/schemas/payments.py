@@ -2,6 +2,7 @@ from datetime import date
 from typing import Optional
 
 from pydantic import Field
+from ulid import ULID
 
 from account.models import AccountMovement
 from contact.schemas import ContactDisplayNameSchema
@@ -141,6 +142,12 @@ class PaymentChangeSchema(ModelSchema):
 
 
 class PaymentFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the payments.",
+    )
     state: MultiValue(str, allow_null=False) = Field(
         None,
         q="state",

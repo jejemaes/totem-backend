@@ -67,6 +67,12 @@ class BudgetUpdateSchema(ModelSchema):
 
 
 class BudgetFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the budgets.",
+    )
     name: Optional[str] = Field(
         None,
         q="name__icontains",

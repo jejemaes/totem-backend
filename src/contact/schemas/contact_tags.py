@@ -1,8 +1,9 @@
 from typing import Optional
 
 from pydantic import Field
+from ulid import ULID
 
-from core.api.filters import FilterSchema
+from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from contact.models import ContactTag
 
@@ -43,6 +44,12 @@ class ContactTagUpdateSchema(ModelSchema):
 
 
 class ContactTagFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the tags.",
+    )
     name: Optional[str] = Field(
         None,
         q="name__icontains",

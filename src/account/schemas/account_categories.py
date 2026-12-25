@@ -56,6 +56,12 @@ class AccountCategoryUpdateSchema(ModelSchema):
 
 
 class AccountCategoryFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the account categories.",
+    )
     # `ULID` rather than `str`: a malformed id is refused (422) instead of
     # silently matching nothing.
     account: MultiValue(ULID) = Field(

@@ -101,6 +101,7 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
             ("invoice", {"type": "invoice"}, [EXPENSE_ID1, EXPENSE_ID2]),
             ("draft or done", {"status": "draft,done"}, [EXPENSE_ID1, EXPENSE_ID2]),
             ("by id", {"id": EXPENSE_ID2}, [EXPENSE_ID2]),
+            ("by several ids", {"id": f"{EXPENSE_ID1},{EXPENSE_ID2}"}, [EXPENSE_ID1, EXPENSE_ID2]),
             ("paid", {"payment_status": "paid"}, []),
             ("account", {"account": ACCOUNT_ID1}, [EXPENSE_ID1]),
             ("category", {"category": CATEGORY_SHIRE_ID}, [EXPENSE_ID1]),

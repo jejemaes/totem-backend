@@ -135,6 +135,12 @@ class CompanySearchQuery(Schema):
 
 
 class ContactFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the contacts.",
+    )
     email: Optional[str] = Field(
         None,
         q="email__icontains",

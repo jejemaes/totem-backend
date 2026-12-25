@@ -1,9 +1,10 @@
+import uuid
 from typing import List, Optional
 
 from ninja import Schema
 from pydantic import UUID4, Field
 
-from core.api.filters import FilterSchema
+from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from user.models import User
 
@@ -157,6 +158,12 @@ class UserPasswordSetSchema(Schema):
 
 
 class UserFilterSchema(FilterSchema):
+    id: MultiValue(uuid.UUID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the users.",
+    )
     login: Optional[str] = Field(
         None,
         q="username__icontains",

@@ -3,6 +3,7 @@ from typing import Literal, Optional
 
 from django.db.models import Q
 from pydantic import Field
+from ulid import ULID
 
 from contact.schemas import ContactDisplayNameSchema
 from core.api.filters import FilterSchema, MultiValue
@@ -60,6 +61,12 @@ class AccountMovementUpdateSchema(ModelSchema):
 
 
 class AccountMovementFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the account movements.",
+    )
     account: MultiValue(str, allow_null=False) = Field(
         None,
         q="account__id",

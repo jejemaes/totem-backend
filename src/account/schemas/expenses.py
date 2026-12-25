@@ -10,6 +10,7 @@ from typing import Optional
 
 from ninja.files import UploadedFile
 from pydantic import Field, field_validator
+from ulid import ULID
 
 from contact.schemas import ContactDisplayNameSchema
 from core.api.filters import FilterSchema, MultiValue
@@ -129,8 +130,7 @@ class ExpenseUploadFormSchema(ModelSchema):
 
 
 class ExpenseFilterSchema(FilterSchema):
-    # The selection of the reset, confirm and cancel actions, above all.
-    id: MultiValue(str, allow_null=False) = Field(
+    id: MultiValue(ULID, allow_null=False) = Field(
         None,
         q="id",
         title="ID",

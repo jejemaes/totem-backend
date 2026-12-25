@@ -42,8 +42,8 @@ class UserRoleFilterSchema(FilterSchema):
     id: MultiValue(str, allow_null=False) = Field(
         None,
         q="id",
-        title="Id",
-        description="Comma-separated exact IDs.",
+        title="ID",
+        description="Comma-separated identifiers of the roles.",
     )
     name: Optional[str] = Field(
         None,

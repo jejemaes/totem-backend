@@ -158,6 +158,12 @@ def _documents_through_tags(**lookups):
 
 
 class DocumentFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the documents.",
+    )
     # `ULID` rather than `str`: a malformed id is refused (422) instead of
     # silently matching nothing.
     tag: MultiValue(ULID, allow_null=False) = Field(
