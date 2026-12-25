@@ -49,6 +49,8 @@ class ExpenseSchema(ModelSchema):
             *EXPENSE_FIELDS,
             "file_content",
             "file_mimetype",
+            "ocr_provider",
+            "ocr_raw_text",
             "amount_total",
             "amount_paid",
             "amount_residual",
@@ -105,6 +107,21 @@ class ExpenseUpdateSchema(ModelSchema):
 # update schema: `queryset.update()` skips `FileField.pre_save`, so a new file
 # would never reach the storage. `file_mimetype` and the paid amounts are in no
 # write schema: derived. Neither is `amount_total`, the subtotal plus the tax.
+# Nor the `ocr_*` fields: set by `ExpenseService.upload` from the provider's
+# answer. `ocr_data`, that raw answer, is in no schema at all: vendor-shaped and
+# large, read in the admin.
+
+
+class ExpenseUploadFormSchema(ModelSchema):
+    """The form fields of an upload of scanned expenses, sent as
+    `multipart/form-data` beside the `files` parts: the defaults of every
+    expense of the batch, completing what the OCR reads on each file (see
+    `ExpenseService.upload`)."""
+
+    class Meta:
+        model = Expense
+        fields = ["type", "account", "category"]
+        optional_fields = "__all__"
 
 # ----------------------------------------------------
 # Filters Schemas

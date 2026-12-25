@@ -8,7 +8,7 @@ from .account_movement import AccountMovementService
 from .budget import BudgetService
 from .budget_line import BudgetLineService
 from .budget_position import BudgetPositionService
-from .expense import ExpenseService
+from .expense import ExpenseService, OcrNotSetUp, OcrProviderError
 
 __all__ = [
     "AccountService",
@@ -18,4 +18,6 @@ __all__ = [
     "BudgetLineService",
     "BudgetPositionService",
     "ExpenseService",
+    "OcrNotSetUp",
+    "OcrProviderError",
 ]

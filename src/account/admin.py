@@ -39,7 +39,10 @@ class ExpenseAdmin(admin.ModelAdmin):
     date_hierarchy = "date"
     # `file_mimetype` is derived by `ExpenseService` only: a file added here has
     # none.
-    readonly_fields = ("number", "file_mimetype", "amount_total", "amount_paid", "amount_residual", "payment_status")
+    readonly_fields = (
+        "number", "file_mimetype", "amount_total", "amount_paid", "amount_residual", "payment_status",
+        "ocr_provider", "ocr_raw_text", "ocr_data",
+    )
 
 
 class BudgetPositionInline(admin.TabularInline):
