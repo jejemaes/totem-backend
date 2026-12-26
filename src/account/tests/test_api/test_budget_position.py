@@ -91,8 +91,19 @@ class BudgetPositionAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         for item in data["results"]:
             self.assert_api_format(item, BudgetPosition.objects.get(id=item["id"]))
 
-    # No `test_list_invalid_filters`: the only filter, `name`, is a string, so no
-    # value can fail to parse.
+    @parameterized.expand(
+        [
+            ({"id": "not-a-ulid"}, "id"),
+            # A record always has an id: `null` is no value here.
+            ({"id": "null"}, "id"),
+        ]
+    )
+    def test_list_invalid_filters(self, filters, error_field):
+        response = self.do_request("GET", self.url, params=filters)
+
+        self.assertEqual(response.status_code, 422)
+        # The last name in `loc`: a multi-valued filter puts the index of the faulty item after it.
+        self.assertEqual([[part for part in detail["loc"] if isinstance(part, str)][-1] for detail in response.json()["detail"]], [error_field])
 
     @parameterized.expand(
         [

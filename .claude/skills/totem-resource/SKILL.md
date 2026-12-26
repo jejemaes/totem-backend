@@ -48,6 +48,10 @@ management command) rather than one test.
    `*FilterSchema`. Star-import from `schemas/__init__.py`. Annotate every
    relation explicitly (`user: Optional[UserDisplayNameSchema] = None`) — without
    it the relation serializes to a bare pk *and* is not prefetched.
+   A `*FilterSchema` derives from `core.api.filters.FilterSchema` and starts
+   with `id: MultiValue(<pk type>, allow_null=False)` — `ULID`, `uuid.UUID` or
+   `str` after the model's pk; `core.tests.test_api.test_filters.IdFilterTest`
+   fails on a list without it.
 4. **Service** — in the app's single `services.py`. Compose only the operations
    the resource really has; the absence of a mixin is how "this cannot be
    created/deleted" is expressed, so say why in the docstring.

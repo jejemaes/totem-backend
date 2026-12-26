@@ -97,7 +97,7 @@ Two consequences that are easy to get backwards:
 | `*Schema` | the read response |
 | `*CreateSchema` | POST body — omit derived and server-owned fields |
 | `*UpdateSchema` | PATCH body, usually `optional_fields = "__all__"` |
-| `*FilterSchema` | ninja `FilterSchema`, `q=` lookups |
+| `*FilterSchema` | `core.api.filters.FilterSchema`, `q=` lookups, an `id` filter first |
 
 Points that bite:
 

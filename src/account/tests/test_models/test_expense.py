@@ -39,7 +39,28 @@ class ExpenseModelTest(ExpenseServiceCommonMixin, TestCase):
 
     def test_amount_total_positive(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
-            Expense.objects.filter(pk=self.expense_ale.pk).update(amount_total=Decimal("0"))
+            Expense.objects.filter(pk=self.expense_ale.pk).update(amount_subtotal=Decimal("0"))
+
+    def test_amount_tax_positive(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Expense.objects.filter(pk=self.expense_ale.pk).update(amount_tax=Decimal("-1"))
+
+    def test_amount_total_generated(self):
+        # Whatever writes the row: PostgreSQL computes the total, and the amount
+        # due with it, in the very UPDATE.
+        Expense.objects.filter(pk=self.expense_pipeweed.pk).update(amount_tax=Decimal("20.00"))
+
+        expense = Expense.objects.get(pk=self.expense_pipeweed.pk)
+        self.assertEqual(
+            (expense.amount_subtotal, expense.amount_tax, expense.amount_total, expense.amount_residual),
+            (Decimal("100.00"), Decimal("20.00"), Decimal("120.00"), Decimal("120.00")),
+        )
+
+    def test_amount_total_without_subtotal(self):
+        expense = Expense.objects.bulk_create([Expense(amount_tax=Decimal("5.00"))])[0]
+
+        expense = Expense.objects.get(pk=expense.pk)
+        self.assertEqual((expense.amount_total, expense.amount_residual), (None, None))
 
     def test_unpaid(self):
         expense = Expense.objects.get(pk=self.expense_pipeweed.pk)
@@ -52,5 +73,5 @@ class ExpenseModelTest(ExpenseServiceCommonMixin, TestCase):
 
     def _expense(self, day):
         return Expense(
-            date=day, contact=self.contact_tobold, account=self.account_shire, amount_total=Decimal("1"),
+            date=day, contact=self.contact_tobold, account=self.account_shire, amount_subtotal=Decimal("1"),
         )

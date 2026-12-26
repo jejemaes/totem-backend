@@ -28,8 +28,9 @@ EXPENSE_ID1 = "01JV0000000000000000000001"
 EXPENSE_ID2 = "01JV0000000000000000000002"
 
 EXPENSE_FIELDS = [
-    "id", "number", "name", "reference", "date", "due_date", "contact", "account", "category", "description",
-    "amount_total", "currency_code", "file_content", "file_mimetype", "amount_paid",
+    "id", "number", "status", "name", "reference", "date", "due_date", "contact", "account", "category", "description",
+    "type", "amount_subtotal", "amount_tax", "amount_total", "currency_code", "file_content", "file_mimetype",
+    "ocr_provider", "ocr_raw_text", "amount_paid",
     "amount_residual", "payment_status", "create_date", "update_date",
 ]
 
@@ -37,7 +38,11 @@ EXPENSE_FIELDS = [
 @freeze_time("2026-10-20 10:00:00")
 class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, TestCase):
     """ `/accounting/expenses/`: the multipart creation, the list and its filters,
-    the scopes. The payments of an expense are tested in `payment`.
+    what the status of an expense lets change and delete, the scopes. The
+    payments of an expense are tested in `test_expense_payments`, its status
+    changes in `test_expense_actions`.
+
+    EXPENSE_ID1 is a draft, EXPENSE_ID2 done.
 
     No access rules tests: no `BaseRule` is registered for `Expense`.
     """
@@ -48,11 +53,11 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         cls.expense_pipeweed, cls.expense_ale = Expense.objects.bulk_create([
             Expense(
                 id=EXPENSE_ID1, name="Pipe-weed", reference="OLD-TOBY-7", date="2026-10-15", contact=cls.contact_tobold,
-                account=cls.account_shire, category=cls.category_shire, amount_total=Decimal("100.00"),
+                account=cls.account_shire, category=cls.category_shire, amount_subtotal=Decimal("100.00"),
             ),
             Expense(
-                id=EXPENSE_ID2, date="2026-09-01", contact=cls.contact_lobelia,
-                account=cls.account_bree, amount_total=Decimal("40.00"), currency_code="USD",
+                id=EXPENSE_ID2, date="2026-09-01", status="done", contact=cls.contact_lobelia,
+                account=cls.account_bree, amount_subtotal=Decimal("40.00"), currency_code="USD",
             ),
         ])
         Expense.objects.refresh_computed()
@@ -66,7 +71,9 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         "date": "2026-10-18",
         "contact": CONTACT_TOBOLD_ID,
         "account": ACCOUNT_ID1,
-        "amount_total": "25.00",
+        "type": "receipt",
+        "amount_subtotal": "20.00",
+        "amount_tax": "5.00",
         "reference": "OLD-TOBY-8",
         "name": "More pipe-weed",
         "category": CATEGORY_SHIRE_ID,
@@ -89,6 +96,12 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
     @parameterized.expand(
         [
             ("not paid", {"payment_status": "not_paid"}, [EXPENSE_ID1, EXPENSE_ID2]),
+            ("draft", {"status": "draft"}, [EXPENSE_ID1]),
+            ("receipt", {"type": "receipt"}, []),
+            ("invoice", {"type": "invoice"}, [EXPENSE_ID1, EXPENSE_ID2]),
+            ("draft or done", {"status": "draft,done"}, [EXPENSE_ID1, EXPENSE_ID2]),
+            ("by id", {"id": EXPENSE_ID2}, [EXPENSE_ID2]),
+            ("by several ids", {"id": f"{EXPENSE_ID1},{EXPENSE_ID2}"}, [EXPENSE_ID1, EXPENSE_ID2]),
             ("paid", {"payment_status": "paid"}, []),
             ("account", {"account": ACCOUNT_ID1}, [EXPENSE_ID1]),
             ("category", {"category": CATEGORY_SHIRE_ID}, [EXPENSE_ID1]),
@@ -127,6 +140,25 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
     # Create
     # ------------------------------------------
 
+    def test_create_incomplete_response(self):
+        # A draft needs nothing: `confirm` requires what it does.
+        response = self.do_request("POST", self.url, data={"name": "A scanned receipt"}, content_type=MULTIPART_CONTENT)
+
+        self.assertEqual(response.status_code, 201, response.json())
+        expense = Expense.objects.get(pk=response.json()["id"])
+        self.assertEqual((expense.status, expense.contact_id, expense.amount_total), ("draft", None, None))
+        self.assertEqual(
+            {
+                name: response.json()[name]
+                for name in ("date", "contact", "account", "category", "amount_subtotal", "amount_total")
+            },
+            {
+                "date": None, "contact": None, "account": None, "category": None, "amount_subtotal": None,
+                "amount_total": None,
+            },
+        )
+        self.assertEqual(set(EXPENSE_FIELDS), set(response.json()))
+
     def test_create_response(self):
         upload = SimpleUploadedFile("bill.pdf", pdf_bytes(), content_type="application/pdf")
         response = self.do_request(
@@ -143,16 +175,15 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
     @parameterized.expand(
         [
             ("a text file", {"file_content": SimpleUploadedFile("bill.txt", b"owed")}, ["file", "file_content"]),
-            ("a negative total", {"amount_total": "-3"}, ["form", "amount_total"]),
-            ("no contact", {"contact": ""}, ["form", "contact"]),
+            ("a negative total", {"amount_subtotal": "-6"}, ["form", "amount_subtotal"]),
+            ("an unknown type", {"type": "bill"}, ["form", "type"]),
+            ("an unknown contact", {"contact": "01JK0000000000000000000099"}, ["form", "contact"]),
             # The expense is on SHIRE.
             ("a category of another account", {"category": CATEGORY_BREE_ID}, ["form", "category"]),
         ]
     )
     def test_create_request_field_validation(self, label, extra, loc):
         data = {**self.payload_create, **extra}
-        if extra.get("contact") == "":
-            del data["contact"]
         response = self.do_request("POST", self.url, data=data, content_type=MULTIPART_CONTENT)
 
         self.assertEqual(response.status_code, 422, response.json())
@@ -180,7 +211,7 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
     # ------------------------------------------
 
     def test_update_response(self):
-        response = self.do_request("PATCH", self.url_detail, data={"amount_total": "80.00"})
+        response = self.do_request("PATCH", self.url_detail, data={"amount_subtotal": "70.00", "amount_tax": "10.00"})
 
         self.assertEqual(response.status_code, 200, response.json())
         expense = Expense.objects.get(pk=EXPENSE_ID1)
@@ -202,6 +233,40 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
         expense = Expense.objects.get(pk=EXPENSE_ID1)
         self.assertEqual((expense.account_id, expense.category_id), (ACCOUNT_ID1, CATEGORY_SHIRE_ID))
 
+    @parameterized.expand(
+        [
+            ("a locked field", {"amount_subtotal": "30.00"}, 422),
+            ("an editable one", {"reference": "ALE-2"}, 200),
+        ]
+    )
+    def test_update_done(self, label, payload, status_code):
+        response = self.do_request("PATCH", f"{self.url}{EXPENSE_ID2}/", data=payload)
+
+        self.assertEqual(response.status_code, status_code, response.json())
+        expense = Expense.objects.get(pk=EXPENSE_ID2)
+        if status_code == 422:
+            self.assertEqual(
+                response.json()["detail"],
+                [{
+                    "type": "validation_error", "loc": ["body", "request_body", "amount_subtotal"],
+                    "msg": "A done expense cannot change: reset it to draft first.", "ctx": {"key": EXPENSE_ID2},
+                }],
+            )
+            self.assertEqual(expense.amount_total, Decimal("40.00"))
+        else:
+            self.assertEqual(expense.reference, "ALE-2")
+
+    # ------------------------------------------
+    # Delete
+    # ------------------------------------------
+
+    @parameterized.expand([("a draft", EXPENSE_ID1, 204), ("a done one", EXPENSE_ID2, 422)])
+    def test_delete_response(self, label, pk, status_code):
+        response = self.do_request("DELETE", f"{self.url}{pk}/")
+
+        self.assertEqual(response.status_code, status_code)
+        self.assertEqual(Expense.objects.filter(pk=pk).exists(), status_code == 422)
+
     # ------------------------------------------
     # Utils
     # ------------------------------------------
@@ -216,9 +281,12 @@ class ExpenseAPITest(CommonTestMixin, MediaRootTestMixin, APITestCaseMixin, Test
     def assert_api_format(self, api_data, obj, fields=None):
         fields = fields or EXPENSE_FIELDS
 
-        for name in ("id", "number", "name", "reference", "description", "currency_code", "file_mimetype", "payment_status"):
+        for name in (
+            "id", "number", "status", "type", "name", "reference", "description", "currency_code", "file_mimetype",
+            "payment_status", "ocr_provider", "ocr_raw_text",
+        ):
             self.assertEqual(api_data[name], getattr(obj, name))
-        for name in ("amount_total", "amount_paid", "amount_residual"):
+        for name in ("amount_subtotal", "amount_tax", "amount_total", "amount_paid", "amount_residual"):
             self.assertEqual(Decimal(api_data[name]), getattr(obj, name))
         self.assertEqual(api_data["date"], obj.date.isoformat())
         self.assertEqual(api_data["contact"]["id"], obj.contact_id)

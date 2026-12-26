@@ -10,6 +10,7 @@ from typing import Optional
 
 from ninja.files import UploadedFile
 from pydantic import Field, field_validator
+from ulid import ULID
 
 from contact.schemas import ContactDisplayNameSchema
 from core.api.filters import FilterSchema, MultiValue
@@ -23,7 +24,10 @@ from .accounts import AccountDisplayNameSchema
 # API Schemas
 # ----------------------------------------------------
 
-EXPENSE_FIELDS = ["name", "reference", "date", "due_date", "contact", "account", "category", "description", "amount_total", "currency_code"]
+EXPENSE_FIELDS = [
+    "type", "name", "reference", "date", "due_date", "contact", "account", "category", "description",
+    "amount_subtotal", "amount_tax", "currency_code",
+]
 
 
 class ExpenseDisplayNameSchema(ModelSchema):
@@ -42,9 +46,13 @@ class ExpenseSchema(ModelSchema):
         fields = [
             "id",
             "number",
+            "status",
             *EXPENSE_FIELDS,
             "file_content",
             "file_mimetype",
+            "ocr_provider",
+            "ocr_raw_text",
+            "amount_total",
             "amount_paid",
             "amount_residual",
             "payment_status",
@@ -73,7 +81,8 @@ class ExpenseCreateSchema(ModelSchema):
     class Meta:
         model = Expense
         fields = [*EXPENSE_FIELDS, "file_content"]
-        optional_fields = ["name", "reference", "due_date", "category", "description", "currency_code", "file_content"]
+        # All of them: a draft may be incomplete, `confirm` requires what it needs.
+        optional_fields = "__all__"
 
 
 class ExpenseCreateFormSchema(ModelSchema):
@@ -84,7 +93,7 @@ class ExpenseCreateFormSchema(ModelSchema):
     class Meta:
         model = Expense
         fields = EXPENSE_FIELDS
-        optional_fields = ["name", "reference", "due_date", "category", "description", "currency_code"]
+        optional_fields = "__all__"
 
 
 class ExpenseUpdateSchema(ModelSchema):
@@ -94,10 +103,26 @@ class ExpenseUpdateSchema(ModelSchema):
         optional_fields = "__all__"
 
 
-# No `number` in any write schema: assigned at creation. No `file_content` in the
+# No `number` in any write schema: assigned at creation. No `status`: changed by
+# the reset, confirm and cancel actions only. No `file_content` in the
 # update schema: `queryset.update()` skips `FileField.pre_save`, so a new file
 # would never reach the storage. `file_mimetype` and the paid amounts are in no
-# write schema: derived.
+# write schema: derived. Neither is `amount_total`, the subtotal plus the tax.
+# Nor the `ocr_*` fields: set by `ExpenseService.upload` from the provider's
+# answer. `ocr_data`, that raw answer, is in no schema at all: vendor-shaped and
+# large, read in the admin.
+
+
+class ExpenseUploadFormSchema(ModelSchema):
+    """The form fields of an upload of scanned expenses, sent as
+    `multipart/form-data` beside the `files` parts: the defaults of every
+    expense of the batch, completing what the OCR reads on each file (see
+    `ExpenseService.upload`)."""
+
+    class Meta:
+        model = Expense
+        fields = ["type", "account", "category"]
+        optional_fields = "__all__"
 
 # ----------------------------------------------------
 # Filters Schemas
@@ -105,6 +130,12 @@ class ExpenseUpdateSchema(ModelSchema):
 
 
 class ExpenseFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the expenses.",
+    )
     contact: MultiValue(str, allow_null=False) = Field(
         None,
         q="contact__id",
@@ -122,6 +153,18 @@ class ExpenseFilterSchema(FilterSchema):
         q="category__id",
         title="Default Category",
         description="Comma-separated identifiers of the categories, `null` for the expenses without one.",
+    )
+    status: MultiValue(str, allow_null=False) = Field(
+        None,
+        q="status",
+        title="Status",
+        description="Comma-separated statuses (`draft`, `done`, `cancelled`).",
+    )
+    type: MultiValue(str, allow_null=False) = Field(
+        None,
+        q="type",
+        title="Type",
+        description="Comma-separated types (`invoice`, `receipt`).",
     )
     payment_status: MultiValue(str, allow_null=False) = Field(
         None,
