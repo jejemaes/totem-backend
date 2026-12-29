@@ -87,7 +87,9 @@ class DocumentController(
         `DocumentService.upload`."""
         service = request.env.get(self.service)
         try:
-            instances = await service.upload(files, tags=form.tags, user=form.user, contact=form.contact)
+            instances = await service.upload(
+                files, tags=form.tags, user=form.user, contact=form.contact, folder=form.folder
+            )
         except ServiceValidationMultiError as exc:
             # Located where ninja puts its own errors on this request: a file
             # under `("file", "files")`, the shared values under `("form",

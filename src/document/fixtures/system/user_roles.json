@@ -4,7 +4,7 @@
     "pk": "DOCUMENT_USER",
     "fields": {
         "name": "User",
-        "permissions": "[\"totem.document.create\", \"totem.document.read\", \"totem.document.update\", \"totem.document.delete\", \"totem.documenttag.read\", \"totem.documenttagcategory.read\"]",
+        "permissions": "[\"totem.document.create\", \"totem.document.read\", \"totem.document.update\", \"totem.document.delete\", \"totem.documentfolder.create\", \"totem.documentfolder.read\", \"totem.documentfolder.update\", \"totem.documentfolder.delete\", \"totem.documenttag.read\", \"totem.documenttagcategory.read\"]",
         "rules": "[]"
     }
 },
@@ -13,7 +13,7 @@
     "pk": "DOCUMENT_MANAGER",
     "fields": {
         "name": "Administrator",
-        "permissions": "[\"totem.document.create\", \"totem.document.read\", \"totem.document.update\", \"totem.document.delete\", \"totem.documenttag.create\", \"totem.documenttag.read\", \"totem.documenttag.update\", \"totem.documenttag.delete\", \"totem.documenttagcategory.create\", \"totem.documenttagcategory.read\", \"totem.documenttagcategory.update\", \"totem.documenttagcategory.delete\"]",
+        "permissions": "[\"totem.document.create\", \"totem.document.read\", \"totem.document.update\", \"totem.document.delete\", \"totem.documentfolder.create\", \"totem.documentfolder.read\", \"totem.documentfolder.update\", \"totem.documentfolder.delete\", \"totem.documenttag.create\", \"totem.documenttag.read\", \"totem.documenttag.update\", \"totem.documenttag.delete\", \"totem.documenttagcategory.create\", \"totem.documenttagcategory.read\", \"totem.documenttagcategory.update\", \"totem.documenttagcategory.delete\"]",
         "rules": "[]"
     }
 }

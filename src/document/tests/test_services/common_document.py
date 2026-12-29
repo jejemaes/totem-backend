@@ -6,7 +6,7 @@ from document.choices import DocumentType
 from document.models import Document
 from document.tests.images import pdf_bytes
 
-from document.tests.test_services.common_document_tag import DocumentTagServiceCommonMixin
+from document.tests.test_services.common_document_folder import DocumentFolderServiceCommonMixin
 
 CONTACT_ELROND_ID = "01JK0000000000000000000001"
 CONTACT_GALADRIEL_ID = "01JK0000000000000000000002"
@@ -24,12 +24,12 @@ def upload(name="map.pdf", payload=PAYLOAD):
     return SimpleUploadedFile(name, payload, content_type="application/octet-stream")
 
 
-class DocumentServiceCommonMixin(MediaRootTestMixin, DocumentTagServiceCommonMixin):
-    """ On top of the tags, two contacts, Elrond and Galadriel, and two text
-    documents:
+class DocumentServiceCommonMixin(MediaRootTestMixin, DocumentFolderServiceCommonMixin):
+    """ On top of the tags and the folders, two contacts, Elrond and Galadriel,
+    and two text documents:
 
-        Notes of the Council of Elrond         [Draft, 2026]  <Elrond>
-        Minutes of the Fellowship of the Ring  [Signed]       no contact
+        Notes of the Council of Elrond         [Draft, 2026]  <Elrond>     in Council
+        Minutes of the Fellowship of the Ring  [Signed]       no contact  in no folder
 
     No file document: a file is derived by the service, so a test needing one
     uploads it, in the temporary `MEDIA_ROOT`. Data only.
@@ -46,6 +46,7 @@ class DocumentServiceCommonMixin(MediaRootTestMixin, DocumentTagServiceCommonMix
             Document(
                 id=DOCUMENT_NOTES_ID, name="Notes of the Council of Elrond", document_type=DocumentType.TEXT,
                 text_content="<p>One ring</p>", mimetype="text/html", size=15, contact=cls.contact_elrond,
+                folder=cls.folder_council,
             ),
             Document(
                 id=DOCUMENT_MINUTES_ID, name="Minutes of the Fellowship of the Ring", document_type=DocumentType.TEXT,

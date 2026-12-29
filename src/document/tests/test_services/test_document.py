@@ -29,6 +29,13 @@ from document.tests.test_services.common_document import (
     DocumentServiceCommonMixin,
     upload,
 )
+from document.tests.test_services.common_document_folder import (
+    FOLDER_ARCHIVES_ID,
+    FOLDER_COUNCIL_ID,
+    FOLDER_INBOX_ID,
+    FOLDER_RINGS_ID,
+    FOLDER_UNKNOWN_ID,
+)
 from document.tests.test_services.common_document_tag import TAG_2026_ID, TAG_DRAFT_ID, TAG_SIGNED_ID, TAG_UNKNOWN_ID
 from document.tests.test_services.common_document_tag_category import CATEGORY_STATUS_ID, CATEGORY_YEAR_ID
 
@@ -79,6 +86,9 @@ class DocumentServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin, Test
                 9,
                 {"date": date(2026, 3, 25), "user_id": UUID(USER_SAM_ID), "contact_id": CONTACT_GALADRIEL_ID},
             ),
+            # The folder resolved through its service, one query more.
+            ("a text in a folder", {**TEXT, "folder": FOLDER_INBOX_ID}, 7, {"folder_id": FOLDER_INBOX_ID}),
+            ("a text in no folder", TEXT, 6, {"folder_id": None}),
             # The user defaults to the acting user, announced as applied.
             ("the user left out", TEXT, 6, {"user_id": UUID(USER_FRODON_ID)}),
             # Given, even as null, a field is never overwritten by its default.
@@ -208,6 +218,7 @@ class DocumentServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin, Test
             ("unknown contact", {"contact": "01JK0000000000000000000099"}, 3, "contact"),
             ("unknown tag", {"tags": [TAG_DRAFT_ID, TAG_UNKNOWN_ID]}, 3, "tags"),
             ("unknown owner", {"user": USER_UNKNOWN_ID}, 2, "user"),
+            ("unknown folder", {"folder": FOLDER_UNKNOWN_ID}, 3, "folder"),
         ]
     )
     def test_create_relations(self, label, values, query_count, error_key):
@@ -278,6 +289,13 @@ class DocumentServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin, Test
             ("a contact", DocumentFilterSchema(contact=CONTACT_ELROND_ID), [DOCUMENT_NOTES_ID]),
             ("no contact", DocumentFilterSchema(contact="null"), [DOCUMENT_MINUTES_ID]),
             ("a contact without document", DocumentFilterSchema(contact=CONTACT_GALADRIEL_ID), []),
+            ("a folder", DocumentFilterSchema(folder=FOLDER_COUNCIL_ID), [DOCUMENT_NOTES_ID]),
+            # The folder itself only: the notes are in Council, below.
+            ("a folder holding only folders", DocumentFilterSchema(folder=FOLDER_ARCHIVES_ID), []),
+            ("no folder", DocumentFilterSchema(folder="null"), [DOCUMENT_MINUTES_ID]),
+            # The folder and every folder below it, at any depth.
+            ("a tree of folders", DocumentFilterSchema(folder_tree=FOLDER_ARCHIVES_ID), [DOCUMENT_NOTES_ID]),
+            ("a tree without document", DocumentFilterSchema(folder_tree=FOLDER_RINGS_ID), []),
             ("the texts", DocumentFilterSchema(document_type="text"), ALL_DOCUMENT_IDS),
             ("the files", DocumentFilterSchema(document_type="file"), []),
             ("the start of a mimetype", DocumentFilterSchema(mimetype="text/"), ALL_DOCUMENT_IDS),
@@ -329,6 +347,8 @@ class DocumentServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin, Test
             # Only the size of a text ever moves: `DocumentQuerySet.update`.
             ("the text, and its size", DOCUMENT_NOTES_ID, {"text_content": "<p>Nine for mortal men</p>"}, 5, {"size": 26}),
             ("the contact", DOCUMENT_NOTES_ID, {"contact": CONTACT_GALADRIEL_ID}, 6, {"contact_id": CONTACT_GALADRIEL_ID}),
+            ("moved to another folder", DOCUMENT_NOTES_ID, {"folder": FOLDER_RINGS_ID}, 6, {"folder_id": FOLDER_RINGS_ID}),
+            ("out of any folder", DOCUMENT_NOTES_ID, {"folder": None}, 5, {"folder_id": None}),
             ("the tags replaced", DOCUMENT_MINUTES_ID, {"tags": [TAG_DRAFT_ID]}, 9, {}),
             ("name and date", DOCUMENT_MINUTES_ID, {"name": "Minutes", "date": "2026-01-01"}, 5, {"name": "Minutes", "date": date(2026, 1, 1)}),
         ]
@@ -368,6 +388,7 @@ class DocumentServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin, Test
             # Resolved before any row is read: keyed by the index of the payload.
             ("unknown contact", DocumentUpdateSchema(contact="01JK0000000000000000000099"), 2, {0: ["contact"]}),
             ("unknown tag", DocumentUpdateSchema(tags=[TAG_UNKNOWN_ID]), 2, {0: ["tags"]}),
+            ("unknown folder", DocumentUpdateSchema(folder=FOLDER_UNKNOWN_ID), 2, {0: ["folder"]}),
             # Built unvalidated, as another caller than the API could.
             ("name set to null", DocumentUpdateSchema.model_construct(name=None), 0, {0: ["name"]}),
         ]

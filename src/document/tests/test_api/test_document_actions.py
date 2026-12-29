@@ -18,6 +18,7 @@ from user.access_rights import get_user_scopes
 from .common import (
     CONTACT_ELROND_ID,
     DOCUMENT_SCOPES,
+    FOLDER_COUNCIL_ID,
     PERMISSION_DENIED,
     TAG_DRAFT_ID,
     TAG_SIGNED_ID,
@@ -41,6 +42,7 @@ DOCUMENT_FIELDS = [
     "user",
     "contact",
     "tags",
+    "folder",
     "create_date",
     "update_date",
 ]
@@ -51,7 +53,7 @@ DOCUMENT_FIELDS = [
 class DocumentActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     """ `POST /document/documents/upload/`: one `file` document per file part, all
     or nothing. Multipart: the files under `files`, the values every document
-    shares (`tags`, `user`, `contact`) as form fields. No `*_access_rules` tests:
+    shares (`tags`, `user`, `contact`, `folder`) as form fields. No `*_access_rules` tests:
     no `BaseRule` is registered for `Document`. """
 
     @classmethod
@@ -71,7 +73,13 @@ class DocumentActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     @parameterized.expand(
         [
             ("one file", [("map.pdf", pdf_bytes())], {}, 201, None),
-            ("with shared values", [("map.pdf", pdf_bytes())], {"tags": [TAG_DRAFT_ID], "contact": CONTACT_ELROND_ID}, 201, None),
+            (
+                "with shared values",
+                [("map.pdf", pdf_bytes())],
+                {"tags": [TAG_DRAFT_ID], "contact": CONTACT_ELROND_ID, "folder": FOLDER_COUNCIL_ID},
+                201,
+                None,
+            ),
             # The second file is refused: none is created, and `ctx.key` says which.
             (
                 "one file refused",
@@ -87,6 +95,13 @@ class DocumentActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
                 {"contact": "01JK0000000000000000000099"},
                 422,
                 (["form", "contact"], 0),
+            ),
+            (
+                "unknown folder",
+                [("map.pdf", pdf_bytes())],
+                {"folder": "01JF0000000000000000000099"},
+                422,
+                (["form", "folder"], 0),
             ),
             ("malformed user", [("map.pdf", pdf_bytes())], {"user": "frodon"}, 422, (["form", "user"], None)),
             # No file part at all: refused by ninja itself.
@@ -133,6 +148,7 @@ class DocumentActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
                 "tags": [TAG_DRAFT_ID, TAG_SIGNED_ID],
                 "user": str(self.user_frodon.pk),
                 "contact": CONTACT_ELROND_ID,
+                "folder": FOLDER_COUNCIL_ID,
             },
             content_type=MULTIPART_CONTENT,
         )
@@ -147,6 +163,7 @@ class DocumentActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             self.assertEqual(document.document_type, "file")
             self.assertEqual(str(document.user_id), str(self.user_frodon.pk))
             self.assertEqual(document.contact_id, CONTACT_ELROND_ID)
+            self.assertEqual(document.folder_id, FOLDER_COUNCIL_ID)
             self.assertEqual(set(document.tags.values_list("id", flat=True)), {TAG_DRAFT_ID, TAG_SIGNED_ID})
             self.assertIsNotNone(item["thumbnail"])
 
@@ -229,6 +246,7 @@ class DocumentActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             {"id": obj.contact.pk, "display_name": obj.contact.display_name, "is_company": obj.contact.is_company}
             if obj.contact else None,
         )
+        self.assertEqual(api_data["folder"], {"id": obj.folder.pk, "name": obj.folder.name} if obj.folder else None)
         self.assertEqual(
             sorted(api_data["tags"], key=lambda tag: tag["id"]),
             [

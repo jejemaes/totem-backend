@@ -19,6 +19,7 @@ from document.tests.test_services.common_document import (
     DocumentServiceCommonMixin,
     upload,
 )
+from document.tests.test_services.common_document_folder import FOLDER_INBOX_ID, FOLDER_UNKNOWN_ID
 from document.tests.test_services.common_document_tag import TAG_SIGNED_ID, TAG_UNKNOWN_ID
 
 
@@ -40,12 +41,12 @@ class DocumentUploadServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin
             # resolved once for all of them.
             (
                 "with common values",
-                {"tags": [TAG_SIGNED_ID], "user": USER_SAM_ID, "contact": CONTACT_GALADRIEL_ID},
-                14,
-                (UUID(USER_SAM_ID), CONTACT_GALADRIEL_ID, [TAG_SIGNED_ID]),
+                {"tags": [TAG_SIGNED_ID], "user": USER_SAM_ID, "contact": CONTACT_GALADRIEL_ID, "folder": FOLDER_INBOX_ID},
+                15,
+                (UUID(USER_SAM_ID), CONTACT_GALADRIEL_ID, FOLDER_INBOX_ID, [TAG_SIGNED_ID]),
             ),
             # The defaults of `create`: the acting user owns them.
-            ("without common values", {}, 10, (UUID(USER_FRODON_ID), None, [])),
+            ("without common values", {}, 10, (UUID(USER_FRODON_ID), None, None, [])),
         ]
     )
     def test_upload(self, label, common, query_count, expected):
@@ -59,7 +60,10 @@ class DocumentUploadServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin
             [("map.pdf", DocumentType.FILE, "application/pdf"), ("ring.png", DocumentType.FILE, "image/png")],
         )
         for document in stored:
-            self.assertEqual((document.user_id, document.contact_id, list(document.tags.values_list("pk", flat=True))), expected)
+            self.assertEqual(
+                (document.user_id, document.contact_id, document.folder_id, list(document.tags.values_list("pk", flat=True))),
+                expected,
+            )
 
     @parameterized.expand(
         [
@@ -68,6 +72,7 @@ class DocumentUploadServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin
             # Beyond the count, refused before any query.
             ("too many files", [("map.pdf",), ("ring.png",), ("notes.txt",)], {}, 2, 0, {"files": ["files"]}),
             ("an unknown common tag", [("map.pdf",), ("ring.png",)], {"tags": [TAG_UNKNOWN_ID]}, None, 3, {0: ["tags"], 1: ["tags"]}),
+            ("an unknown common folder", [("map.pdf",), ("ring.png",)], {"folder": FOLDER_UNKNOWN_ID}, None, 3, {0: ["folder"], 1: ["folder"]}),
         ]
     )
     def test_upload_invalid(self, label, files, common, max_count, query_count, errors):

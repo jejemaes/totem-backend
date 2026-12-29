@@ -23,7 +23,7 @@ class DocumentRolesTest(SimpleTestCase):
         for pk, permissions in self.roles().items():
             self.assertLessEqual(permissions, registered, pk)
 
-    def test_user_reads_the_tags_and_manages_the_documents(self):
+    def test_user_reads_the_tags_and_manages_the_documents_and_folders(self):
         self.assertEqual(
             self.roles()["DOCUMENT_USER"],
             {
@@ -31,6 +31,11 @@ class DocumentRolesTest(SimpleTestCase):
                 "totem.document.read",
                 "totem.document.update",
                 "totem.document.delete",
+                # Filing one's documents is no administration.
+                "totem.documentfolder.create",
+                "totem.documentfolder.read",
+                "totem.documentfolder.update",
+                "totem.documentfolder.delete",
                 "totem.documenttag.read",
                 "totem.documenttagcategory.read",
             },
@@ -41,7 +46,7 @@ class DocumentRolesTest(SimpleTestCase):
             self.roles()["DOCUMENT_MANAGER"],
             {
                 f"totem.{model}.{operation}"
-                for model in ("document", "documenttag", "documenttagcategory")
+                for model in ("document", "documentfolder", "documenttag", "documenttagcategory")
                 for operation in ("create", "read", "update", "delete")
             },
         )

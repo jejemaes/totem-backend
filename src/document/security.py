@@ -14,6 +14,11 @@ register_permission("totem.documenttag.read", "Read Document Tags", is_public=Tr
 register_permission("totem.documenttag.update", "Update Document Tags", is_public=True)
 register_permission("totem.documenttag.delete", "Delete Document Tags", is_public=True)
 
+register_permission("totem.documentfolder.create", "Create Document Folders", is_public=True)
+register_permission("totem.documentfolder.read", "Read Document Folders", is_public=True)
+register_permission("totem.documentfolder.update", "Update Document Folders", is_public=True)
+register_permission("totem.documentfolder.delete", "Delete Document Folders", is_public=True)
+
 register_permission("totem.documenttagcategory.create", "Create Document Tag Categories", is_public=True)
 register_permission("totem.documenttagcategory.read", "Read Document Tag Categories", is_public=True)
 register_permission("totem.documenttagcategory.update", "Update Document Tag Categories", is_public=True)

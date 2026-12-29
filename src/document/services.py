@@ -10,6 +10,7 @@ from base.files.validation import validate_upload
 from core.services import (
     CreateMixin,
     DeleteMixin,
+    ParentPathMixin,
     ReadMixin,
     ResequenceMixin,
     ServiceBase,
@@ -17,10 +18,12 @@ from core.services import (
 )
 from core.services.exceptions import ServiceValidationError, ServiceValidationMultiError
 from document.choices import DocumentType
-from document.models import Document, DocumentTag, DocumentTagCategory
+from document.models import Document, DocumentFolder, DocumentTag, DocumentTagCategory
 from document.models.document import text_size
 from document.schemas import (
     DocumentCreateSchema,
+    DocumentFolderCreateSchema,
+    DocumentFolderUpdateSchema,
     DocumentTagCategoryCreateSchema,
     DocumentTagCategoryUpdateSchema,
     DocumentTagCreateSchema,
@@ -56,6 +59,20 @@ class DocumentTagService(
     of the model."""
 
 
+class DocumentFolderService(
+    ParentPathMixin,
+    CreateMixin[DocumentFolderCreateSchema],
+    ReadMixin,
+    UpdateMixin[DocumentFolderUpdateSchema],
+    DeleteMixin,
+    ServiceBase[DocumentFolder],
+):
+    """The tree -- `parent_path`, the depth, the cycles, `read_tree` -- is
+    `ParentPathMixin`'s. Deleting a folder that holds a document or a folder is
+    refused by their `PROTECT` foreign keys, reported as a validation error by
+    `DeleteMixin`: it is emptied first."""
+
+
 class DocumentService(
     CreateMixin[DocumentCreateSchema],
     ReadMixin,
@@ -87,14 +104,16 @@ class DocumentService(
         tags: t.Optional[t.List] = None,
         user=None,
         contact=None,
+        folder=None,
     ) -> t.List[Document]:
         """Create one `file` document per uploaded file, named after the file.
 
         Through `create`, not beside it: the same access rules, the same
         `validate_data`, one transaction. So it is all or nothing -- one file
         refused and none is created -- and the error is keyed by the position of
-        the file, so the client knows which one. `tags`, `user` and `contact` go
-        to every document of the batch; the rest is edited afterwards, one by one.
+        the file, so the client knows which one. `tags`, `user`, `contact` and
+        `folder` go to every document of the batch; the rest is edited
+        afterwards, one by one.
 
         Raises `ServiceValidationMultiError` on `files` beyond `MAX_UPLOAD_COUNT`.
         """
@@ -115,6 +134,8 @@ class DocumentService(
             common["user"] = user
         if contact is not None:
             common["contact"] = contact
+        if folder is not None:
+            common["folder"] = folder
         return await self.create([
             DocumentCreateSchema(document_type=DocumentType.FILE, file=file, **common)
             for file in files

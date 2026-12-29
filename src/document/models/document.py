@@ -37,7 +37,8 @@ class DocumentQuerySet(CleanupFileQuerysetMixin, models.QuerySet):
 
 
 class Document(CleanupFileModelMixin, models.Model):
-    """A file uploaded, or an HTML text written in the app, sorted by tags.
+    """A file uploaded, or an HTML text written in the app, sorted by tags and
+    filed in a folder.
 
     The content is fixed by `document_type`: a `file` document holds a file and
     no text, a `text` one no file. The type and the file never change after
@@ -107,6 +108,18 @@ class Document(CleanupFileModelMixin, models.Model):
         # The document outlives the contact it was filed under.
         on_delete=models.SET_NULL,
         help_text="Contact the document is about (a supplier, a customer...).",
+    )
+    folder = models.ForeignKey(
+        "document.DocumentFolder",
+        verbose_name="Folder",
+        related_name="documents",
+        null=True,
+        blank=True,
+        # Not CASCADE: the collector deletes rows without `Model.delete()`, so
+        # `CleanupFileModelMixin` would leave the files in the storage. A folder
+        # is emptied first, its documents deleted or moved.
+        on_delete=models.PROTECT,
+        help_text="Folder the document is filed in, at most one.",
     )
     tags = models.ManyToManyField(
         "document.DocumentTag", verbose_name="Tags", related_name="documents", blank=True
