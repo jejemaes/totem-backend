@@ -18,8 +18,8 @@ from document.tests.test_services.common_document_folder import (
 
 
 class DocumentFolderReadTreeServiceTest(DocumentFolderServiceCommonMixin, ServiceTestCaseMixin, TestCase):
-    """ `read_tree` and `read_forest`, from `ParentPathMixin`: on the service
-    only, no route exposes them.
+    """ `read_tree` and `read_forest`, from `ParentPathMixin`: what
+    `GET /document/folders/tree/` reads.
 
     No access rules tests: no `BaseRule` is registered for `DocumentFolder`.
     """

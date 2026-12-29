@@ -36,7 +36,7 @@ class DocumentFolderAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     """ No `*_access_rules` tests: no `BaseRule` is registered for
     `DocumentFolder`, so whoever holds a scope reaches every folder.
 
-    No `/tree/` route: `read_tree` is on the service only. """
+    `/tree/` has its own file, `test_document_folder_actions`. """
 
     @classmethod
     def setUpTestData(cls):

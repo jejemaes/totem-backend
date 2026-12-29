@@ -1,6 +1,7 @@
-from typing import Optional
+from typing import List, Optional
 
 from django.db.models import Q
+from ninja import Schema
 from pydantic import Field
 from ulid import ULID
 
@@ -50,6 +51,30 @@ class DocumentFolderUpdateSchema(ModelSchema):
 # derived by `DocumentFolderService` (see `ParentPathMixin`). Readable because a
 # client builds the breadcrumb of a folder from it, with one `?id=` of the pks it
 # holds.
+
+
+class DocumentFolderTreeNodeSchema(Schema):
+    """A folder of `GET /document/folders/tree/`, with the folders in it, at any
+    depth. Built from the nodes of `read_tree` and `read_forest`, not from a
+    model: no `ModelSchema`, and no `?fields=`."""
+
+    id: str
+    name: str
+    # Always present, empty for a leaf: a client walks the tree without testing
+    # for the key.
+    children: List["DocumentFolderTreeNodeSchema"] = []
+
+
+DocumentFolderTreeNodeSchema.model_rebuild()
+
+
+class DocumentFolderTreeQuery(Schema):
+    root: Optional[ULID] = Field(
+        None,
+        title="Root",
+        description="Identifier of a folder: its tree only. Every tree without it.",
+    )
+
 
 # ----------------------------------------------------
 # Filters Schemas
