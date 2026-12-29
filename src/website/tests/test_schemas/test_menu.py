@@ -23,7 +23,7 @@ class MenuSchemaTest(SimpleTestCase):
 
     @parameterized.expand([(MenuCreateSchema,), (MenuUpdateSchema,)])
     def test_path_is_on_no_write_schema(self, schema):
-        # Materialized by `MenuQuerySet`, never written by a client.
+        # Materialized by `MenuService`, never written by a client.
         self.assertNotIn("parent_path", schema.model_fields)
 
     def test_filter_schema_root_is_a_ulid(self):

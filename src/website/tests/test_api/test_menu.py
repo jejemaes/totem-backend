@@ -492,11 +492,11 @@ class MenuAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             (MENU_ID5, {"sequence": "first"}, 422, "sequence"),
             (MENU_ID5, {"parent": UNKNOWN_MENU_ID}, 422, "parent"),
             (MENU_ID5, {"page": UNKNOWN_PAGE_ID}, 422, "page"),
-            (MENU_ID3, {"parent": MENU_ID3}, 422, "cannot be its own parent"),
-            # `recompute_parent_store` walks down from the roots, so a cycle is
-            # no error there: the rows would just become unreachable. Hence the
-            # guard in `MenuService.validate_data`.
-            (MENU_ID3, {"parent": MENU_ID4}, 422, "cannot be moved under one of its own children"),
+            (MENU_ID3, {"parent": MENU_ID3}, 422, "This menu item cannot be its own parent"),
+            # The recompute walks down from the moved rows, so a cycle is no
+            # error there: the rows would just keep paths true to no tree. Hence
+            # the guard in `ParentPathMixin.validate_data`.
+            (MENU_ID3, {"parent": MENU_ID4}, 422, "This menu item cannot be moved under one of its own descendants"),
         ]
     )
     def test_update_request_field_validation(self, pk, body, status_code, error):
@@ -522,7 +522,7 @@ class MenuAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         response = self.do_request("PATCH", f"{self.url}{MENU_ID3}/", data={"parent": MENU_ID2})
 
         self.assertEqual(response.status_code, 200, response.json())
-        # `MenuQuerySet.update` walks the whole table, so a grandchild follows.
+        # The recompute walks down from the moved row, so a grandchild follows.
         self.assertEqual(
             Menu.objects.get(pk=MENU_ID4).parent_path,
             f"{MENU_ID1}/{MENU_ID2}/{MENU_ID3}/{MENU_ID4}/",

@@ -79,3 +79,22 @@ class MenuReadTreeServiceTest(MenuServiceCommonMixin, ServiceTestCaseMixin, Test
     def test_read_tree_not_found(self, label, root_pk, query_count):
         with self.assertNumQueries(query_count):
             self.assertIsNone(async_to_sync(self.service.read_tree)(root_pk))
+
+    # ------------------------------------------
+    # Read Forest
+    # ------------------------------------------
+
+    def test_read_forest(self):
+        # One query, the pages with it: no root to resolve first.
+        with self.assertNumQueries(1):
+            roots = async_to_sync(self.service.read_forest)()
+            urls = [child.data.url for root in roots for child in root.children]
+
+        self.assertEqual(
+            [(root.data.pk, [child.data.pk for child in root.children]) for root in roots],
+            [(MENU_ROOT_ID, [MENU_FELLOWSHIP_ID, MENU_JOURNEYS_ID]), (MENU_WEST_ID, [])],
+        )
+        self.assertEqual(urls, ["/fellowship/", "#"])
+        self.assertEqual(
+            [child.data.pk for child in roots[0].children[1].children], [MENU_SHIRE_ID, MENU_MORDOR_ID]
+        )

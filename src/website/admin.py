@@ -73,7 +73,16 @@ admin.site.register(Page, PageAdmin)
 # -------------------------------------
 
 class MenuAdmin(admin.ModelAdmin):
-    list_display = ("name", "sequence", "page", "link")
+    """No parent edited, no item added: the admin writes through `Model.save()`,
+    around `MenuService`, which alone writes `parent_path` (see
+    `ParentPathMixin`). A parent changed here would leave the paths of the
+    subtree stale, and an item added here would have none."""
+
+    list_display = ("name", "parent", "sequence", "page", "link")
+    readonly_fields = ("parent", "parent_path")
+
+    def has_add_permission(self, request):
+        return False
 
 
 admin.site.register(Menu, MenuAdmin)

@@ -1,6 +1,7 @@
 from asgiref.sync import async_to_sync
 from django.test import RequestFactory
 
+from core.testing import create_with_parent_path
 from website.models import Menu, Page, Website
 
 
@@ -21,16 +22,16 @@ class WebsiteViewTestMixin:
         )
 
     def build_menu_tree(self, page=None):
-        root = Menu.objects.create(name="Main")
-        Menu.objects.create(name="Home", parent=root, link="/", sequence=10)
+        root = create_with_parent_path(Menu, name="Main")
+        create_with_parent_path(Menu, name="Home", parent=root, link="/", sequence=10)
         # One item that opens in a new tab: the condition rendering it used to
         # be inverted, and nothing covered it.
-        Menu.objects.create(
+        create_with_parent_path(Menu, 
             name="Extern", parent=root, link="https://example.test",
             new_window=True, sequence=30,
         )
         if page is not None:
-            Menu.objects.create(name="Page", parent=root, page=page, sequence=20)
+            create_with_parent_path(Menu, name="Page", parent=root, page=page, sequence=20)
         return root
 
     def build_page(self, slug="tresor", published=True, content=None, **values):
