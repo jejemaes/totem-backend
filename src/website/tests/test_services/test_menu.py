@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from asgiref.sync import async_to_sync
 from django.test import TestCase
 from parameterized import parameterized
@@ -37,7 +39,7 @@ LINK_OR_PAGE = "Menu must be linked to an URL or a page."
 
 class MenuServiceTest(MenuServiceCommonMixin, ServiceTestCaseMixin, TestCase):
     """ `MenuService`: create, read, update, delete. `parent_path` is kept by
-    `MenuQuerySet` on every write: each test reads the paths back.
+    `ParentPathMixin` on every write: each test reads the paths back.
 
     No access rules tests: no `BaseRule` is registered for `Menu`.
     """
@@ -279,6 +281,71 @@ class MenuServiceTest(MenuServiceCommonMixin, ServiceTestCaseMixin, TestCase):
         self.assertEqual({key: list(value) for key, value in ctx.exception.dict().items()}, errors)
         self.assertEqual(dict(Menu.objects.values_list("pk", "parent_path")), PATHS)
         self.assertEqual(Menu.objects.get(pk=MENU_FELLOWSHIP_ID).link, "/fellowship/")
+
+    # The common tree is 3 levels deep: with a depth of 3, it is full.
+    @parameterized.expand(
+        [
+            ("a creation below the deepest", None, MenuCreateSchema(name="Bree", parent=MENU_SHIRE_ID, link="/bree/"), 5),
+            # Journeys is 2 levels high: one level down takes the Shire to 4.
+            ("a subtree moved one level down", MENU_JOURNEYS_ID, MenuUpdateSchema(parent=MENU_FELLOWSHIP_ID), 7),
+        ]
+    )
+    def test_depth_refused(self, label, pk, data, query_count):
+        with patch.object(Menu, "PARENT_PATH_MAX_DEPTH", 3):
+            with self.assertNumQueries(query_count):
+                with self.assertRaises(ServiceValidationMultiError) as ctx:
+                    if pk is None:
+                        async_to_sync(self.service.create)([data])
+                    else:
+                        async_to_sync(self.service.update)({"id": pk}, data)
+
+        self.assertIn("at most 3 levels deep", str(ctx.exception.dict()))
+        self.assertEqual(list(ctx.exception.dict()[pk or 0]), ["parent"])
+        self.assertEqual(dict(Menu.objects.values_list("pk", "parent_path")), PATHS)
+
+    @parameterized.expand(
+        [
+            # Up, or across: the subtree stays within the depth it had, so its
+            # height is not read.
+            ("a subtree moved up", MENU_JOURNEYS_ID, MENU_WEST_ID, 7),
+            # Down: one query more, the height of the subtree moved.
+            ("a leaf moved down to the deepest", MENU_WEST_ID, MENU_FELLOWSHIP_ID, 8),
+        ]
+    )
+    def test_depth_accepted(self, label, pk, parent_pk, query_count):
+        with patch.object(Menu, "PARENT_PATH_MAX_DEPTH", 3):
+            with self.assertNumQueries(query_count):
+                async_to_sync(self.service.update)({"id": pk}, MenuUpdateSchema(parent=parent_pk, link="/x/"))
+
+        self.assertTrue(Menu.objects.get(pk=pk).parent_path.startswith(PATHS[parent_pk]))
+
+    def test_update_recomputes_the_moved_subtree_only(self):
+        # A path no recompute of the whole table would leave alone.
+        Menu.objects.filter(pk=MENU_WEST_ID).update(parent_path="stale/")
+
+        async_to_sync(self.service.update)({"id": MENU_SHIRE_ID}, MenuUpdateSchema(parent=MENU_ROOT_ID))
+
+        self.assertEqual(
+            dict(Menu.objects.values_list("pk", "parent_path")),
+            {**PATHS, MENU_SHIRE_ID: f"{MENU_ROOT_ID}/{MENU_SHIRE_ID}/", MENU_WEST_ID: "stale/"},
+        )
+
+    def test_update_moves_a_record_with_its_descendant(self):
+        # Both under the West: the Shire is no longer below Journeys once the
+        # parent is written, so the walk down from Journeys does not reach it.
+        async_to_sync(self.service.update)(
+            {"id__in": [MENU_JOURNEYS_ID, MENU_SHIRE_ID]}, MenuUpdateSchema(parent=MENU_WEST_ID)
+        )
+
+        self.assertEqual(
+            dict(Menu.objects.values_list("pk", "parent_path")),
+            {
+                **PATHS,
+                MENU_JOURNEYS_ID: f"{MENU_WEST_ID}/{MENU_JOURNEYS_ID}/",
+                MENU_SHIRE_ID: f"{MENU_WEST_ID}/{MENU_SHIRE_ID}/",
+                MENU_MORDOR_ID: f"{MENU_WEST_ID}/{MENU_JOURNEYS_ID}/{MENU_MORDOR_ID}/",
+            },
+        )
 
     def test_update_refuses_a_dict(self):
         with self.assertNumQueries(0):

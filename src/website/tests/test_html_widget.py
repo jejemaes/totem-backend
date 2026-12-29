@@ -4,6 +4,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from core.html_widget import expand_widgets, get_widget
 from core.services import Environment
+from core.testing import create_with_parent_path
 from website.models import Menu, Page
 
 
@@ -89,20 +90,20 @@ class TestSideMenuWidget(TestCase):
         cls.page = Page.objects.create(
             title="Camp", slug="camp", content="<p>x</p>", is_published=True
         )
-        cls.main = Menu.objects.create(name="Main")
+        cls.main = create_with_parent_path(Menu, name="Main")
         # The realistic shape: a side menu points at a section of the main menu,
         # not at a top-level item.
         # A child menu needs a target: `menu_page_or_link` says so.
-        cls.section = Menu.objects.create(
+        cls.section = create_with_parent_path(Menu, 
             name="Activities", parent=cls.main, link="/activities/"
         )
-        cls.second = Menu.objects.create(
+        cls.second = create_with_parent_path(Menu, 
             name="Second", parent=cls.section, link="/b/", sequence=20
         )
-        cls.first = Menu.objects.create(
+        cls.first = create_with_parent_path(Menu, 
             name="First", parent=cls.section, page=cls.page, sequence=10
         )
-        cls.nested = Menu.objects.create(
+        cls.nested = create_with_parent_path(Menu, 
             name="Nested", parent=cls.first, link="/c/"
         )
 
@@ -170,7 +171,7 @@ class TestSideMenuWidget(TestCase):
         self.assertNotIn("t-widget-side-menu__item ", rendered)
 
     def test_a_new_window_item_targets_a_blank_one(self):
-        Menu.objects.create(
+        create_with_parent_path(Menu, 
             name="Elsewhere", parent=self.section, link="/d/", new_window=True
         )
 

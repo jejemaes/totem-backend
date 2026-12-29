@@ -1,55 +1,87 @@
-from django.test import TestCase
+from unittest.mock import patch
 
+from django.contrib.admin.sites import site
+from django.db import IntegrityError, transaction
+from django.test import RequestFactory, TestCase
+
+from core.testing import create_with_parent_path
 from website.models import Menu
 
 
 class TestMenuModel(TestCase):
-    """The historical write path, which the admin still uses.
-
-    The service writes through `MenuQuerySet`, so these cover the other half:
-    `Model.save()` must keep computing the materialized path on its own.
-    """
+    """What the model holds on its own, around the service: the path is
+    `MenuService`'s to write (see `ParentPathMixin`), and its tests are there.
+    Here, the constraints and checks that do not depend on any writer."""
 
     @classmethod
     def setUpTestData(cls):
-        cls.root = Menu.objects.create(name="Root")
+        cls.root = create_with_parent_path(Menu, name="Root")
 
-    def test_save_materializes_the_path(self):
-        child = Menu.objects.create(name="Child", parent=self.root, link="/a/")
+    def test_a_plain_save_writes_no_path(self):
+        # Nothing derives it on the model any more: a writer going around the
+        # service gets no path. Hence the admin, which adds nothing.
+        menu = Menu.objects.create(name="Elsewhere")
 
-        self.assertEqual(child.parent_path, f"{self.root.pk}/{child.pk}/")
+        self.assertEqual(menu.parent_path, "")
 
-    def test_bulk_create_materializes_the_path(self):
-        # Direct ORM `bulk_create`, no service: the override is on the queryset
-        # precisely so every caller gets it.
-        menu = Menu(name="Child", parent=self.root, link="/a/")
-        Menu.objects.bulk_create([menu])
+    def test_a_record_cannot_be_its_own_parent(self):
+        with self.assertRaisesMessage(IntegrityError, "website_menu_parent_not_self"):
+            with transaction.atomic():
+                # A link, or `menu_page_or_link` fails first.
+                Menu.objects.filter(pk=self.root.pk).update(parent=self.root.pk, link="/a/")
 
-        self.assertEqual(
-            Menu.objects.get(pk=menu.pk).parent_path,
-            f"{self.root.pk}/{menu.pk}/",
-        )
+    def test_the_depth_is_bounded_by_a_constraint(self):
+        # 9 levels of ULIDs and their separators: what was `MENU_MAX_DEPTH`
+        # characters long before, and still is.
+        nine = "".join(f"{self.root.pk}/" for _ in range(9))
+        Menu.objects.filter(pk=self.root.pk).update(parent_path=nine)
 
-    def test_queryset_update_of_the_parent_recomputes_the_subtree(self):
-        other_root = Menu.objects.create(name="Other Root")
-        child = Menu.objects.create(name="Child", parent=self.root, link="/a/")
-        grandchild = Menu.objects.create(name="Grandchild", parent=child, link="/b/")
+        with self.assertRaisesMessage(IntegrityError, "website_menu_parent_path_depth"):
+            with transaction.atomic():
+                Menu.objects.filter(pk=self.root.pk).update(parent_path=f"{nine}{self.root.pk}/")
 
-        Menu.objects.filter(pk=child.pk).update(parent=other_root)
+    def test_the_path_is_built_from_ulids(self):
+        # One pk per level: the pk length is what sets the length of a level,
+        # 26 characters plus a separator.
+        child = create_with_parent_path(Menu, name="Child", parent=self.root, link="/a/")
 
-        self.assertEqual(
-            Menu.objects.get(pk=grandchild.pk).parent_path,
-            f"{other_root.pk}/{child.pk}/{grandchild.pk}/",
-        )
+        self.assertEqual(len(child.parent_path), 2 * 27)
+        self.assertEqual(Menu.parent_path_step(), 27)
+        self.assertEqual(Menu.parent_path_depth(child.parent_path), 2)
 
-    def test_the_materialized_path_is_built_from_ulids(self):
-        # `parent_path` is a `CharField(max_length=256)` holding one pk per
-        # level, so the pk length is what caps the usable depth: 26 characters
-        # plus a separator leaves room for 9 levels, against 6 with a UUID4.
-        child = Menu.objects.create(name="Child", parent=self.root, link="/a/")
-        grandchild = Menu.objects.create(name="Grandchild", parent=child, link="/b/")
 
-        self.assertEqual(len(grandchild.parent_path), 3 * 27)
+class TestMenuChecks(TestCase):
+    """`ParentPathModelMixin.check`: the depth declared against the column and
+    against the constraint, which are declared apart from it."""
+
+    def test_no_error(self):
+        self.assertEqual([error.id for error in Menu.check()], [])
+
+    def test_deeper_than_the_column(self):
+        # 270 characters hold 10 levels: 11 overflows the column, and no longer
+        # matches the constraint, built for 9.
+        with patch.object(Menu, "PARENT_PATH_MAX_DEPTH", 11):
+            self.assertEqual([error.id for error in Menu.check()], ["parent_path.E002", "parent_path.E003"])
+
+    def test_the_constraint_drifting_from_the_depth(self):
+        with patch.object(Menu, "PARENT_PATH_MAX_DEPTH", 5):
+            self.assertEqual([error.id for error in Menu.check()], ["parent_path.E003"])
+
+
+class TestMenuAdmin(TestCase):
+    """The admin writes through `Model.save()`, which writes no path: it edits no
+    parent, and adds nothing."""
+
+    def setUp(self):
+        self.model_admin = site._registry[Menu]
+        self.request = RequestFactory().get("/")
+
+    def test_no_addition(self):
+        self.assertFalse(self.model_admin.has_add_permission(self.request))
+
+    def test_the_parent_is_read_only(self):
+        self.assertIn("parent", self.model_admin.get_readonly_fields(self.request))
+        self.assertIn("parent_path", self.model_admin.get_readonly_fields(self.request))
 
 
 class TestMenuPrimaryKey(TestCase):

@@ -1,17 +1,15 @@
 from pydantic import ValidationError as PydanticValidationError
 
-from django.core import exceptions
-
 from base.files.validation import validate_upload
 from core.services import (
     CreateMixin,
     DeleteMixin,
+    ParentPathMixin,
     ReadMixin,
     ResequenceMixin,
     ServiceBase,
     UpdateMixin,
 )
-from core.utils.tree import HierarchyTree
 from website.models import Media, Menu, Page, Website
 from website.theme import DEFAULT_THEME_ID, get_theme, get_themes
 from website.schemas import (
@@ -84,6 +82,7 @@ class PageService(
 
 
 class MenuService(
+    ParentPathMixin,
     CreateMixin[MenuCreateSchema],
     ReadMixin,
     UpdateMixin[MenuUpdateSchema],
@@ -91,102 +90,24 @@ class MenuService(
     ResequenceMixin,
     ServiceBase[Menu],
 ):
-    """`parent_path` upkeep lives on `MenuQuerySet`.
+    """The tree -- `parent_path`, the cycle and depth guards, `read_tree` -- is
+    `ParentPathMixin`'s. A menu is read by `read_tree` for the public site: the
+    menu of the website, the side-menu widget."""
 
-    Only the cycle guard is here, because it is the one rule that needs the
-    record's current state -- which is exactly what `validate_data` is for.
-    """
+    # The siblings of a menu by sequence, as the site shows them.
+    tree_ordering = ["sequence"]
 
-    def validate_data(self, data, instance):
-        if "parent" not in data or instance is None:
-            # No move, or a creation: a record that does not exist yet cannot be
-            # its own ancestor, and its parent was resolved through `browse`, so
-            # it necessarily exists.
-            return
+    def _read_tree_queryset(self, queryset):
+        """The target pages come with the tree: `Menu.url` dereferences
+        `page.slug` while the template renders, out of reach of any
+        `sync_to_async` hop.
 
-        parent = data["parent"]
-        if parent is None:
-            return  # unparenting to a root is always legal
-
-        if parent.pk == instance.pk:
-            raise self.ValidationError(
-                "A menu item cannot be its own parent.", key="parent"
-            )
-
-        # `recompute_parent_store` walks *down* from the roots (`parent_id IS
-        # NULL`), so a cycle is not an error there: the cycled rows simply
-        # become unreachable, keep a stale `parent_path` and silently vanish
-        # from every tree read. Nothing downstream would report it, so the
-        # guard has to be here.
-        #
-        # `parent.parent_path` is the current path of the proposed parent, and
-        # it contains `instance.pk` exactly when that parent already sits below
-        # the instance. Costs no query: relation resolution handed us a loaded
-        # instance.
-        if str(instance.pk) in (parent.parent_path or "").split("/"):
-            raise self.ValidationError(
-                "A menu item cannot be moved under one of its own children.",
-                key="parent",
-            )
-
-    async def read_tree(self, root_pk):
-        """The subtree rooted at `root_pk` as a `TreeNode`, or None.
-
-        Lives here rather than on the model -- where it used to be a classmethod
-        -- because it is a read, and reads go through the service so that access
-        rules apply.
-
-        `Menu.url` dereferences `page.slug` and is evaluated while the template
-        renders, out of reach of any `sync_to_async` hop, so the relation is
-        resolved by this very query.
-
-        Works at any depth. The prefix filter used to be `root_pk` itself, which
-        only ever matched when `root_pk` was a top-level item: a `parent_path`
-        starts at the top of the tree, so an inner node is the prefix of
-        nothing. Reading the root's own path first costs one query and makes a
-        `Website.menu` -- or a side-menu widget -- pointing at an inner item
-        return its subtree instead of None.
+        `select_related` and not `prefetch_related`: `page` is a forward foreign
+        key, so one JOIN replaces a second query. Not in `get_queryset()` either
+        -- combined with a `read(fields=...)` that defers `page`, django raises
+        `FieldError`.
         """
-        root_queryset = await self.browse([root_pk])
-        try:
-            # `only`: the path is all this first query is for, the rows
-            # themselves come back with the subtree.
-            root = await root_queryset.only("parent_path").afirst()
-        except (TypeError, ValueError, exceptions.ValidationError):
-            # An ill-typed pk is "no such menu", not a crash: the caller may be
-            # a widget marker carrying whatever string an author typed.
-            return None
-        if root is None:
-            return None
-
-        queryset = await self.read(
-            filters={"parent_path__startswith": root.parent_path},
-            ordering=["sequence"],
-        )
-        # Narrowing a service queryset is allowed: access rules are already
-        # baked in as `Q` objects, so a caller can only narrow it (see
-        # `ServiceBase.browse`). `select_related` and not `prefetch_related`:
-        # `page` is a forward foreign key, so one JOIN replaces a second query.
-        # Not in `get_queryset()` either -- combined with a `read(fields=...)`
-        # that defers `page`, django raises `FieldError`.
-        queryset = queryset.select_related("page")
-
-        tree = HierarchyTree()
-        # One materialization hop, then a purely synchronous tree build.
-        async for menu in queryset:
-            # The root's own parent sits *outside* the subtree, so it is
-            # inserted as a root itself: `HierarchyTree.insert` would otherwise
-            # stand in an empty placeholder node for that parent, and the
-            # placeholder -- not the root -- is what has no parent.
-            parent_pk = None if menu.pk == root.pk else menu.parent_id
-            tree.insert(menu.pk, parent_pk, menu)
-
-        # Looked up by pk rather than through `get_roots()`: an access rule
-        # hiding an intermediate item leaves a placeholder behind, and
-        # `get_roots()` walks a dict, so which of the two it yields first is not
-        # ours to decide. `.get` and not `[]`: the queryset comes back empty when
-        # the root exists but the tree read is denied.
-        return tree.node_map.get(root.pk)
+        return queryset.select_related("page")
 
 
 class MediaService(

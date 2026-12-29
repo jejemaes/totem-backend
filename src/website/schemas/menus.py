@@ -58,7 +58,7 @@ class MenuUpdateSchema(ModelSchema):
 
 
 # `parent_path` is readable but never writable: it is the materialized path,
-# derived by `MenuQuerySet`. Note that `editable=False` on the field does *not*
+# derived by `MenuService` (see `ParentPathMixin`). Note that `editable=False` on the field does *not*
 # keep the schema factory from picking it up -- only the explicit `fields` list
 # does. It is exposed on the response side because a client can rebuild the
 # whole tree from it, and `MenuFilterSchema.root` filters on it.

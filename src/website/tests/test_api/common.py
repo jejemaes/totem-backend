@@ -1,3 +1,4 @@
+from core.testing import with_parent_paths
 from user.tests.test_api.common import CommonTestMixin as UserCommonTestMixin
 from website.models import Menu, Page, Website
 
@@ -76,7 +77,7 @@ class CommonTestMixin(UserCommonTestMixin):
             ),
         ])
 
-        # One call: `MenuQuerySet.bulk_create` derives each path from the parent
+        # One call: `with_parent_paths` derives each path from the parent
         # instance, so parents only have to come before their children.
         cls.menu_root = Menu(id=MENU_ID1, name="Middle-earth", sequence=20)
         cls.menu_fellowship = Menu(
@@ -89,9 +90,9 @@ class CommonTestMixin(UserCommonTestMixin):
         cls.menu_mordor = Menu(
             id=MENU_ID5, name="Mordor", parent=cls.menu_journeys, sequence=45, page=cls.page_mordor
         )
-        Menu.objects.bulk_create([
+        Menu.objects.bulk_create(with_parent_paths(
             cls.menu_root, cls.menu_fellowship, cls.menu_journeys, cls.menu_shire, cls.menu_mordor,
-        ])
+        ))
 
         cls.website = Website.objects.create(
             id=WEBSITE_ID,
