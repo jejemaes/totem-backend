@@ -7,8 +7,8 @@ from core.orm.fields import ULIDField
 class DocumentTagCategory(models.Model):
     """A family of tags (« Status », « Year », « Supplier »...).
 
-    Documents are sorted by tags only, there is no folder: the category is what
-    gives the tags a structure.
+    The category is what gives the tags a structure, apart from the folders:
+    a document is in one folder at most, and carries any number of tags.
     """
 
     id = ULIDField("ID", primary_key=True)

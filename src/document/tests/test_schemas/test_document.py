@@ -38,6 +38,8 @@ class DocumentSchemaTest(SimpleTestCase):
             ("tag not a ulid", {"tag": "draft"}, "tag"),
             ("tag category not a ulid", {"tag_category": "status"}, "tag_category"),
             ("contact not a ulid", {"contact": "elrond"}, "contact"),
+            ("folder not a ulid", {"folder": "council"}, "folder"),
+            ("folder tree not a ulid", {"folder_tree": "council"}, "folder_tree"),
         ]
     )
     def test_filter_schema_invalid(self, label, payload, field):

@@ -18,6 +18,7 @@ from core.schemas import ModelSchema
 from document.models import Document
 from user.schemas import UserDisplayNameSchema
 
+from .folders import DocumentFolderDisplayNameSchema
 from .tags import DocumentTagDisplayNameSchema
 
 # ----------------------------------------------------
@@ -37,6 +38,7 @@ class DocumentSchema(ModelSchema):
     user: Optional[UserDisplayNameSchema] = None
     contact: Optional[ContactDisplayNameSchema] = None
     tags: Optional[List[DocumentTagDisplayNameSchema]] = None
+    folder: Optional[DocumentFolderDisplayNameSchema] = None
 
     class Meta:
         model = Document
@@ -54,6 +56,7 @@ class DocumentSchema(ModelSchema):
             "user",
             "contact",
             "tags",
+            "folder",
             "create_date",
             "update_date",
         ]
@@ -87,8 +90,8 @@ class DocumentCreateSchema(ModelSchema):
 
     class Meta:
         model = Document
-        fields = ["name", "document_type", "file", "text_content", "date", "user", "contact", "tags"]
-        optional_fields = ["name", "file", "text_content", "date", "user", "contact", "tags"]
+        fields = ["name", "document_type", "file", "text_content", "date", "user", "contact", "tags", "folder"]
+        optional_fields = ["name", "file", "text_content", "date", "user", "contact", "tags", "folder"]
 
     @model_validator(mode="after")
     def _name_from_file(self):
@@ -113,8 +116,8 @@ class DocumentCreateFormSchema(ModelSchema):
 
     class Meta:
         model = Document
-        fields = ["name", "document_type", "text_content", "date", "user", "contact", "tags"]
-        optional_fields = ["name", "text_content", "date", "user", "contact", "tags"]
+        fields = ["name", "document_type", "text_content", "date", "user", "contact", "tags", "folder"]
+        optional_fields = ["name", "text_content", "date", "user", "contact", "tags", "folder"]
 
 
 class DocumentUploadFormSchema(ModelSchema):
@@ -122,14 +125,14 @@ class DocumentUploadFormSchema(ModelSchema):
 
     class Meta:
         model = Document
-        fields = ["user", "contact", "tags"]
+        fields = ["user", "contact", "tags", "folder"]
         optional_fields = "__all__"
 
 
 class DocumentUpdateSchema(ModelSchema):
     class Meta:
         model = Document
-        fields = ["name", "text_content", "date", "user", "contact", "tags"]
+        fields = ["name", "text_content", "date", "user", "contact", "tags", "folder"]
         optional_fields = "__all__"
 
 
@@ -184,6 +187,19 @@ class DocumentFilterSchema(FilterSchema):
         description="Comma-separated identifiers of the contacts of the documents, "
         "`null` for the documents filed under none.",
     )
+    folder: MultiValue(ULID) = Field(
+        None,
+        q="folder__id",
+        title="Folder",
+        description="Comma-separated identifiers of the folders of the documents, "
+        "`null` for the documents filed in none.",
+    )
+    folder_tree: Optional[ULID] = Field(
+        None,
+        title="Folder Tree",
+        description="Identifier of a folder: the documents filed in it, or in any "
+        "folder below it.",
+    )
     document_type: MultiValue(str, allow_null=False) = Field(
         None,
         q="document_type",
@@ -212,3 +228,11 @@ class DocumentFilterSchema(FilterSchema):
         if not value:
             return Q()
         return Q(pk__in=_documents_through_tags(category_id__in=value))
+
+    def filter_folder_tree(self, value):
+        """A containment of `"<pk>/"` in the path of the folder, as
+        `DocumentFolderFilterSchema.filter_root`. A join and not a subquery: a
+        document has one folder at most, so it comes out once."""
+        if not value:
+            return Q()
+        return Q(folder__parent_path__contains=f"{value}/")

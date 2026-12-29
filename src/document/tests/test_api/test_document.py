@@ -23,6 +23,10 @@ from .common import (
     DOCUMENT_MINUTES_ID,
     DOCUMENT_NOTES_ID,
     DOCUMENT_SCOPES,
+    FOLDER_ARCHIVES_ID,
+    FOLDER_COUNCIL_ID,
+    FOLDER_INBOX_ID,
+    FOLDER_RINGS_ID,
     PERMISSION_DENIED,
     TAG_DRAFT_ID,
     TAG_SHIRE_ID,
@@ -48,13 +52,14 @@ DOCUMENT_FIELDS = [
     "user",
     "contact",
     "tags",
+    "folder",
     "create_date",
     "update_date",
 ]
 
 # The fields of the creation having a default: the nullable ones. `name` and
 # `document_type` have none, nor does `tags`, a many-to-many.
-DOCUMENT_DEFAULT_FIELDS = ["file", "text_content", "date", "user", "contact"]
+DOCUMENT_DEFAULT_FIELDS = ["file", "text_content", "date", "user", "contact", "folder"]
 
 # As Frodon, on the frozen day: the acting user, and today.
 DOCUMENT_DEFAULT_VALUES = {
@@ -92,6 +97,7 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             "user": str(cls.user_frodon.pk),
             "contact": CONTACT_GALADRIEL_ID,
             "tags": [TAG_DRAFT_ID, TAG_SHIRE_ID],
+            "folder": FOLDER_INBOX_ID,
         }
         cls.payload_update = {
             "name": "Notes of the Council",
@@ -99,6 +105,7 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             "date": "3018-10-25",
             "contact": CONTACT_GALADRIEL_ID,
             "tags": [TAG_SIGNED_ID],
+            "folder": FOLDER_RINGS_ID,
         }
 
     # ------------------------------------------
@@ -141,6 +148,15 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ({"contact": CONTACT_ELROND_ID}, [DOCUMENT_NOTES_ID]),
             ({"contact": "null"}, [DOCUMENT_MINUTES_ID]),
             ({"contact": f"{CONTACT_GALADRIEL_ID},null"}, [DOCUMENT_MINUTES_ID]),
+            ({"folder": FOLDER_COUNCIL_ID}, [DOCUMENT_NOTES_ID]),
+            # The folder itself only: the notes are in Council, below.
+            ({"folder": FOLDER_ARCHIVES_ID}, []),
+            ({"folder": "null"}, [DOCUMENT_MINUTES_ID]),
+            ({"folder": f"{FOLDER_INBOX_ID},null"}, [DOCUMENT_MINUTES_ID]),
+            # The folder and every folder below it.
+            ({"folder_tree": FOLDER_ARCHIVES_ID}, [DOCUMENT_NOTES_ID]),
+            ({"folder_tree": FOLDER_COUNCIL_ID}, [DOCUMENT_NOTES_ID]),
+            ({"folder_tree": FOLDER_RINGS_ID}, []),
             ({"document_type": "text"}, ALL_DOCUMENT_IDS),
             ({"document_type": "file"}, []),
             ({"mimetype": "text/"}, ALL_DOCUMENT_IDS),
@@ -162,6 +178,8 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ({"tag": "null"}, "tag"),
             ({"tag_category": "not-a-ulid"}, "tag_category"),
             ({"contact": "not-a-ulid"}, "contact"),
+            ({"folder": "not-a-ulid"}, "folder"),
+            ({"folder_tree": "not-a-ulid"}, "folder_tree"),
         ]
     )
     def test_list_invalid_filters(self, filters, error_field):
@@ -195,10 +213,11 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     @parameterized.expand(
         [
             # Every relation costs its prefetch, the tags two: theirs, and their categories'.
-            ([], DOCUMENT_FIELDS, 9),  # default means all fields
+            ([], DOCUMENT_FIELDS, 10),  # default means all fields
             (["name"], ["id", "name"], 5),  # `id` is always returned
             (["tags"], ["id", "tags"], 7),
             (["contact"], ["id", "contact"], 6),
+            (["folder"], ["id", "folder"], 6),
         ]
     )
     def test_list_query_fields(self, query_fields, received_fields, query_count):
@@ -299,7 +318,9 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assert_api_format(data, self.document_minutes)
-        self.assertEqual((data["user"], data["contact"], data["file"], data["thumbnail"]), (None, None, None, None))
+        self.assertEqual(
+            (data["user"], data["contact"], data["folder"], data["file"], data["thumbnail"]), (None, None, None, None, None)
+        )
 
     def test_retrieve_not_found(self):
         response = self.do_request("GET", f"{self.url}{DOCUMENT_ID4}/")
@@ -365,6 +386,7 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ),
             ("unknown tag", {"tags": ["01JT0000000000000000000099"]}, None, 422, ["form", "tags"]),
             ("unknown contact", {"contact": "01JK0000000000000000000099"}, None, 422, ["form", "contact"]),
+            ("unknown folder", {"folder": "01JF0000000000000000000099"}, None, 422, ["form", "folder"]),
             ("malformed date", {"date": "the third age"}, None, 422, ["form", "date"]),
             ("no tag", {"tags": None}, None, 201, None),
             ("file, named after it", {"document_type": "file", "name": None, "text_content": None}, ("map.pdf", pdf_bytes()), 201, None),
@@ -494,6 +516,7 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             (["date"], ["date"]),
             (["user"], ["user"]),
             (["contact"], ["contact"]),
+            (["folder"], ["folder"]),
             # No default: absent, not null.
             (["name"], []),
             (["document_type"], []),
@@ -542,6 +565,9 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ({"tags": ["01JT0000000000000000000099"]}, 422, "tags"),
             ({"contact": "01JK0000000000000000000099"}, 422, "contact"),
             ({"contact": None}, 200, None),
+            ({"folder": "01JF0000000000000000000099"}, 422, "folder"),
+            # Out of any folder.
+            ({"folder": None}, 200, None),
             ({"tags": []}, 200, None),
             ({"text_content": None}, 200, None),
         ]
@@ -734,6 +760,8 @@ class DocumentAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
                 {"id": obj.contact.pk, "display_name": obj.contact.display_name, "is_company": obj.contact.is_company}
                 if obj.contact else None,
             )
+        if "folder" in fields:
+            self.assertEqual(api_data["folder"], {"id": obj.folder.pk, "name": obj.folder.name} if obj.folder else None)
         if "tags" in fields:
             self.assertEqual(
                 sorted(api_data["tags"], key=lambda tag: tag["id"]),

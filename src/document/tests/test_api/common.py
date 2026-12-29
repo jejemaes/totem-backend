@@ -1,7 +1,7 @@
 from contact.models import Contact
-from core.testing import MediaRootTestMixin
+from core.testing import MediaRootTestMixin, with_parent_paths
 from document.choices import DocumentType
-from document.models import Document, DocumentTag, DocumentTagCategory
+from document.models import Document, DocumentFolder, DocumentTag, DocumentTagCategory
 from user.tests.test_api.common import CommonTestMixin as UserCommonTestMixin
 
 CATEGORY_STATUS_ID = "01JD0000000000000000000001"
@@ -15,11 +15,22 @@ TAG_SHIRE_ID = "01JT0000000000000000000003"
 CONTACT_ELROND_ID = "01JK0000000000000000000001"
 CONTACT_GALADRIEL_ID = "01JK0000000000000000000002"
 
+FOLDER_ARCHIVES_ID = "01JF0000000000000000000001"
+FOLDER_COUNCIL_ID = "01JF0000000000000000000002"
+FOLDER_RINGS_ID = "01JF0000000000000000000003"
+FOLDER_INBOX_ID = "01JF0000000000000000000004"
+
 DOCUMENT_NOTES_ID = "01JX0000000000000000000001"
 DOCUMENT_MINUTES_ID = "01JX0000000000000000000002"
 
 DOCUMENT_SCOPES = ["totem.document.create", "totem.document.read", "totem.document.update", "totem.document.delete"]
 TAG_SCOPES = ["totem.documenttag.create", "totem.documenttag.read", "totem.documenttag.update", "totem.documenttag.delete"]
+FOLDER_SCOPES = [
+    "totem.documentfolder.create",
+    "totem.documentfolder.read",
+    "totem.documentfolder.update",
+    "totem.documentfolder.delete",
+]
 CATEGORY_SCOPES = [
     "totem.documenttagcategory.create",
     "totem.documenttagcategory.read",
@@ -31,7 +42,7 @@ PERMISSION_DENIED = {"detail": ["You do not have permission to perform this acti
 
 
 class CommonTestMixin(MediaRootTestMixin, UserCommonTestMixin):
-    """ The tags and documents every API test of `document` reads. Data only.
+    """ The tags, folders and documents every API test of `document` reads. Data only.
 
     On top of the users, `role` and API key of `user`:
 
@@ -39,9 +50,15 @@ class CommonTestMixin(MediaRootTestMixin, UserCommonTestMixin):
         Realm  (sequence 2)            The Shire
         Kingdom (sequence 3)           no tag
 
+    Folders:
+
+        Archives of Rivendell   Council   Rings
+        Inbox
+
     Contacts Elrond and Galadriel. Two text documents: the notes of the Council,
-    tagged Draft and The Shire, filed under Elrond, in charge of Frodon; the
-    minutes of the Fellowship, Signed, under no contact and no one. No file
+    tagged Draft and The Shire, filed under Elrond, in charge of Frodon, in the
+    Council folder; the minutes of the Fellowship, Signed, under no contact, no
+    one and in no folder. No file
     document: its derived values come from the service, so the tests needing
     one create it through the API.
 
@@ -67,6 +84,13 @@ class CommonTestMixin(MediaRootTestMixin, UserCommonTestMixin):
             DocumentTag(id=TAG_SIGNED_ID, name="Signed", category=cls.category_status, sequence=2),
             DocumentTag(id=TAG_SHIRE_ID, name="The Shire", category=cls.category_realm),
         ])
+        cls.folder_archives = DocumentFolder(id=FOLDER_ARCHIVES_ID, name="Archives of Rivendell")
+        cls.folder_council = DocumentFolder(id=FOLDER_COUNCIL_ID, name="Council", parent=cls.folder_archives)
+        cls.folder_rings = DocumentFolder(id=FOLDER_RINGS_ID, name="Rings", parent=cls.folder_council)
+        cls.folder_inbox = DocumentFolder(id=FOLDER_INBOX_ID, name="Inbox")
+        DocumentFolder.objects.bulk_create(with_parent_paths(
+            cls.folder_archives, cls.folder_council, cls.folder_rings, cls.folder_inbox,
+        ))
         cls.document_notes, cls.document_minutes = Document.objects.bulk_create([
             Document(
                 id=DOCUMENT_NOTES_ID,
@@ -77,6 +101,7 @@ class CommonTestMixin(MediaRootTestMixin, UserCommonTestMixin):
                 size=15,
                 user=cls.user_frodon,
                 contact=cls.contact_elrond,
+                folder=cls.folder_council,
             ),
             Document(
                 id=DOCUMENT_MINUTES_ID,
