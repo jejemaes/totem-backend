@@ -5,6 +5,7 @@ import zoneinfo
 
 from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
+from ninja import FilterSchema
 
 from base.files.validation import validate_upload
 from core.services import (
@@ -140,6 +141,27 @@ class DocumentService(
             DocumentCreateSchema(document_type=DocumentType.FILE, file=file, **common)
             for file in files
         ])
+
+    async def move(self, filters, folder) -> int:
+        """File the documents `filters` selects in `folder` (a pk), or in none
+        (None). Returns the count moved.
+
+        Through `update`, not beside it: the same access rules, the folder
+        resolved through its service -- an unknown one refused on `folder` --,
+        one transaction. Refused if the selection is empty, which would be every
+        document: never what a client meant by moving "these", as for
+        `ExpenseService._set_status`.
+        """
+        expression = filters.get_filter_expression() if isinstance(filters, FilterSchema) else filters
+        if not expression:
+            raise ServiceValidationMultiError(
+                {"filters": ServiceValidationError("Select the documents with at least one filter.", key="filters")},
+                code="invalid_filters",
+            )
+        count, _ = await self.update(
+            filters, DocumentUpdateSchema(folder=str(folder) if folder is not None else None)
+        )
+        return count
 
     async def _default_values(self, fields=None):
         """A document not given a user is the acting user's, as a budget is, and
