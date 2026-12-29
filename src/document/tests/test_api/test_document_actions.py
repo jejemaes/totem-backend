@@ -17,8 +17,12 @@ from user.access_rights import get_user_scopes
 
 from .common import (
     CONTACT_ELROND_ID,
+    DOCUMENT_MINUTES_ID,
+    DOCUMENT_NOTES_ID,
     DOCUMENT_SCOPES,
+    FOLDER_ARCHIVES_ID,
     FOLDER_COUNCIL_ID,
+    FOLDER_INBOX_ID,
     PERMISSION_DENIED,
     TAG_DRAFT_ID,
     TAG_SIGNED_ID,
@@ -53,8 +57,12 @@ DOCUMENT_FIELDS = [
 class DocumentActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     """ `POST /document/documents/upload/`: one `file` document per file part, all
     or nothing. Multipart: the files under `files`, the values every document
-    shares (`tags`, `user`, `contact`, `folder`) as form fields. No `*_access_rules` tests:
-    no `BaseRule` is registered for `Document`. """
+    shares (`tags`, `user`, `contact`, `folder`) as form fields.
+
+    `POST /document/documents/move/`: the documents a filter selects, filed in a
+    folder or in none. JSON: `{"filters": {...}, "folder": <id> | null}`.
+
+    No `*_access_rules` tests: no `BaseRule` is registered for `Document`. """
 
     @classmethod
     def setUpTestData(cls):
@@ -65,6 +73,8 @@ class DocumentActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         cls.role.save()
 
         cls.url = "/api/v1/document/documents/upload/"
+        cls.url_move = "/api/v1/document/documents/move/"
+        cls.payload_move = {"filters": {"id": [DOCUMENT_NOTES_ID, DOCUMENT_MINUTES_ID]}, "folder": FOLDER_INBOX_ID}
 
     # ------------------------------------------
     # Upload
@@ -204,6 +214,100 @@ class DocumentActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             "POST", self.url, auth="apikey", data={"files": [SimpleUploadedFile("map.pdf", pdf_bytes())]},
             content_type=MULTIPART_CONTENT,
         )
+
+        self.assertEqual(response.status_code, status_code)
+        if status_code == 403:
+            self.assertEqual(response.json(), PERMISSION_DENIED)
+
+    # ------------------------------------------
+    # Move
+    # ------------------------------------------
+
+    @parameterized.expand(
+        [
+            # The filters of the list, a multi-valued one as a list or as the
+            # comma-separated string of the query.
+            ("ids, as a list", {"id": [DOCUMENT_NOTES_ID, DOCUMENT_MINUTES_ID]}, FOLDER_INBOX_ID, 204, None,
+             {DOCUMENT_NOTES_ID: FOLDER_INBOX_ID, DOCUMENT_MINUTES_ID: FOLDER_INBOX_ID}),
+            ("ids, as a string", {"id": f"{DOCUMENT_NOTES_ID},{DOCUMENT_MINUTES_ID}"}, FOLDER_INBOX_ID, 204, None,
+             {DOCUMENT_NOTES_ID: FOLDER_INBOX_ID, DOCUMENT_MINUTES_ID: FOLDER_INBOX_ID}),
+            ("the content of a tree", {"folder_tree": FOLDER_ARCHIVES_ID}, FOLDER_INBOX_ID, 204, None,
+             {DOCUMENT_NOTES_ID: FOLDER_INBOX_ID}),
+            ("out of any folder", {"id": DOCUMENT_NOTES_ID}, None, 204, None, {DOCUMENT_NOTES_ID: None}),
+            ("matching nothing", {"id": "01JX0000000000000000000099"}, FOLDER_INBOX_ID, 204, None, {}),
+            # Located where ninja puts its own errors on this body.
+            ("no filter", {}, FOLDER_INBOX_ID, 422, ["body", "payload", "filters"], {}),
+            ("a malformed id", {"id": ["mithril"]}, FOLDER_INBOX_ID, 422, ["body", "payload", "filters", "id", 0], {}),
+            ("an unknown folder", {"id": DOCUMENT_NOTES_ID}, "01JF0000000000000000000099", 422, ["body", "payload", "folder"], {}),
+            ("a malformed folder", {"id": DOCUMENT_NOTES_ID}, "mithril", 422, ["body", "payload", "folder"], {}),
+        ]
+    )
+    def test_move_request(self, label, filters, folder, status_code, error_loc, moved):
+        response = self.do_request("POST", self.url_move, data={"filters": filters, "folder": folder})
+
+        self.assertEqual(response.status_code, status_code)
+        if error_loc:
+            self.assertEqual([detail["loc"] for detail in response.json()["detail"]], [error_loc])
+        self.assertEqual(
+            dict(Document.objects.values_list("pk", "folder_id")),
+            {DOCUMENT_NOTES_ID: FOLDER_COUNCIL_ID, DOCUMENT_MINUTES_ID: None, **moved},
+        )
+
+    @parameterized.expand(
+        [
+            # Out of any folder is said, never assumed from a missing key.
+            ("no folder key", {"filters": {"id": DOCUMENT_NOTES_ID}}, ["body", "payload", "folder"]),
+            ("no filters key", {"folder": FOLDER_INBOX_ID}, ["body", "payload", "filters"]),
+        ]
+    )
+    def test_move_request_missing_key(self, label, data, error_loc):
+        response = self.do_request("POST", self.url_move, data=data)
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual([detail["loc"] for detail in response.json()["detail"]], [error_loc])
+        self.assertEqual(Document.objects.get(pk=DOCUMENT_NOTES_ID).folder_id, FOLDER_COUNCIL_ID)
+
+    def test_move_response(self):
+        response = self.do_request("POST", self.url_move, data=self.payload_move)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.content, b"")
+        self.assertEqual(set(Document.objects.values_list("folder_id", flat=True)), {FOLDER_INBOX_ID})
+
+    @parameterized.expand(
+        [
+            ([], 403),
+            # Moving documents is updating them.
+            (["totem.document.update"], 204),
+            (["totem.document.create", "totem.document.read", "totem.document.delete"], 403),
+            # The folders' own scopes do not move documents.
+            (["totem.documentfolder.update"], 403),
+        ]
+    )
+    def test_move_user_access_rights(self, permissions, status_code):
+        self.role.permissions = permissions
+        self.role.save()
+
+        response = self.do_request("POST", self.url_move, data=self.payload_move)
+
+        self.assertEqual(response.status_code, status_code)
+        if status_code == 403:
+            self.assertEqual(response.json(), PERMISSION_DENIED)
+            self.assertEqual(Document.objects.get(pk=DOCUMENT_NOTES_ID).folder_id, FOLDER_COUNCIL_ID)
+
+    @parameterized.expand(
+        [
+            ([], 403),
+            (["totem.document.update"], 204),
+            (["totem.document.create", "totem.document.read", "totem.document.delete"], 403),
+            (["totem.documentfolder.update"], 403),
+        ]
+    )
+    def test_move_apikey_access_rights(self, permissions, status_code):
+        self.api_key.scope = permissions
+        self.api_key.save()
+
+        response = self.do_request("POST", self.url_move, auth="apikey", data=self.payload_move)
 
         self.assertEqual(response.status_code, status_code)
         if status_code == 403:

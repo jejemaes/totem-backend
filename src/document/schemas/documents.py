@@ -8,6 +8,7 @@ the file as a parameter of its own.
 from typing import List, Optional
 
 from django.db.models import Q
+from ninja import Schema
 from ninja.files import UploadedFile
 from pydantic import Field, field_validator, model_validator
 from ulid import ULID
@@ -236,3 +237,26 @@ class DocumentFilterSchema(FilterSchema):
         if not value:
             return Q()
         return Q(folder__parent_path__contains=f"{value}/")
+
+
+# ----------------------------------------------------
+# Actions Schemas
+# ----------------------------------------------------
+
+
+class DocumentMoveSchema(Schema):
+    """The body of `POST /document/documents/move/`: the documents `filters`
+    selects, filed in `folder`.
+
+    `filters` is the filter schema of the list, so its multi-valued fields take a
+    JSON list as well as the comma-separated string of the query (see
+    `core.api.filters`). `folder` is required, and may be `null`: taking the
+    documents out of any folder is said, never assumed from a missing key.
+    """
+
+    filters: DocumentFilterSchema
+    folder: Optional[ULID] = Field(
+        ...,
+        title="Folder",
+        description="Identifier of the folder the documents are filed in, `null` for none.",
+    )

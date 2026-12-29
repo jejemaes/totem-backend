@@ -13,6 +13,7 @@ from document.schemas import (
     DocumentCreateSchema,
     DocumentDisplayNameSchema,
     DocumentFilterSchema,
+    DocumentMoveSchema,
     DocumentSchema,
     DocumentUpdateSchema,
     DocumentUploadFormSchema,
@@ -28,6 +29,8 @@ class DocumentController(
     """All five operations, so a `ModelController`: the import-time trap that
     makes `MediaController` compose its mixins by hand is an `update` inherited
     without its route, and here the update is wanted and declared.
+
+    `move` files many documents in a folder at once, with a JSON body.
 
     The creation is `multipart/form-data`, for both types: the form fields of
     `DocumentCreateFormSchema` plus a `file` part, which a text leaves out. One
@@ -107,6 +110,27 @@ class DocumentController(
         )
         by_pk = {instance.pk: instance async for instance in queryset}
         return 201, [by_pk[pk] for pk in pks]
+
+    @route.post(
+        "/move/",
+        response={204: None},
+        permissions=[TokenHasScopePermission(["totem.document.update"])],
+        operation_id="documentMove",
+        summary="Move Documents",
+        tags=["Document"],
+    )
+    async def move(self, request, payload: DocumentMoveSchema):
+        """File the documents `filters` selects in `folder`, or in none; see
+        `DocumentService.move`. Moving documents is updating them: the scope of
+        an update."""
+        service = request.env.get(self.service)
+        try:
+            await service.move(payload.filters, payload.folder)
+        except ServiceValidationMultiError as exc:
+            # Located where ninja puts its own errors on this body: `filters`
+            # for an empty selection, `folder` for one not found.
+            raise self.service_validation_error_to_api_error(exc, None, loc_path=["body", "payload"])
+        return 204, None
 
     # Create, multipart
 
