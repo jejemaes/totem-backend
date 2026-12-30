@@ -124,6 +124,15 @@ class AccountMovementFilterSchema(FilterSchema):
         description="Only the movements without category or with the category of "
         "another account, or only the others.",
     )
+    # `ULID` rather than `str`: a malformed id is refused (422) instead of
+    # silently matching nothing. Not access-checked against the budget rules: it
+    # only narrows movements the caller reads anyway.
+    wrongly_categorized_budget: Optional[ULID] = Field(
+        None,
+        title="Wrongly Categorized for Budget",
+        description="Identifier of a budget: the movements of its account without "
+        "category, or with a category the budget has no position for.",
+    )
     search: Optional[str] = Field(
         None,
         q=["name__icontains", "reference__icontains"],
@@ -137,6 +146,11 @@ class AccountMovementFilterSchema(FilterSchema):
             return Q()
         condition = AccountMovement.wrongly_categorized_condition()
         return condition if value else ~condition
+
+    def filter_wrongly_categorized_budget(self, value):
+        if value is None:
+            return Q()
+        return AccountMovement.wrongly_categorized_for_budget_condition(value)
 
     def filter_direction(self, value):
         # The sign of the amount is the direction: there is no column for it.
