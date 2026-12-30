@@ -119,6 +119,10 @@ class AccountMovementAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ({"contact": f"{CONTACT_TOBOLD_ID},null"}, [MOVEMENT_ID2, MOVEMENT_ID3]),
             ({"direction": "debit"}, [MOVEMENT_ID2, MOVEMENT_ID3]),
             ({"direction": "credit"}, [MOVEMENT_ID1]),
+            ({"wrongly_categorized": True}, [MOVEMENT_ID1]),  # no category
+            # A general category and one of its own account are both right.
+            ({"wrongly_categorized": False}, [MOVEMENT_ID2, MOVEMENT_ID3]),
+            ({"wrongly_categorized": False, "direction": "debit"}, [MOVEMENT_ID2, MOVEMENT_ID3]),
             ({"date_from": "2026-10-15"}, ALL_MOVEMENT_IDS),  # inclusive
             ({"date_to": "2026-10-15"}, ALL_MOVEMENT_IDS),  # inclusive
             ({"date_from": "2026-10-16"}, []),
@@ -139,9 +143,25 @@ class AccountMovementAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         for item in data["results"]:
             self.assert_api_format(item, AccountMovement.objects.get(id=item["id"]))
 
+    @parameterized.expand([(True, [MOVEMENT_ID1, "ale"]), (False, [MOVEMENT_ID2, MOVEMENT_ID3])])
+    def test_list_filter_wrongly_categorized_another_account(self, value, expected_pks):
+        # Refused by the service: a category moved to another account leaves such
+        # a movement behind.
+        ale = AccountMovement.objects.create(
+            account=self.account_shire, amount=Decimal("-5.00"), name="Ale", date=self.movement_sale.date,
+            category_id=CATEGORY_BREE_ID,
+        )
+        expected_pks = [str(ale.pk) if pk == "ale" else pk for pk in expected_pks]
+
+        response = self.do_request("GET", self.url, params={"wrongly_categorized": value})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({item["id"] for item in response.json()["results"]}, set(expected_pks))
+
     @parameterized.expand(
         [
             ({"direction": "sideways"}, "direction"),
+            ({"wrongly_categorized": "maybe"}, "wrongly_categorized"),
             ({"date_from": "not a date"}, "date_from"),
             ({"date_to": "2026-10-14T09:30:00Z"}, "date_to"),  # a time of day is no date
         ]

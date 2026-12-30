@@ -41,12 +41,13 @@ class AccountServiceTest(AccountMovementServiceCommonMixin, ServiceTestCaseMixin
         [
             # The roles of the acting user, the insert, then the refresh of its
             # stored totals: one grouped read per total, one UPDATE, the read
-            # back; and the lookups of the budget positions reaching it.
-            ("required fields only", {"code": "RIVENDELL", "name": "Last Homely House"}, 12, {"active": True, "description": None}),
+            # back, with one grouped read for the virtual count; and the lookups
+            # of the budget positions reaching it.
+            ("required fields only", {"code": "RIVENDELL", "name": "Last Homely House"}, 13, {"active": True, "description": None}),
             (
                 "every field",
                 {"code": "GREY-HAVENS_1", "name": "Mithlond", "description": "West", "active": False},
-                12,
+                13,
                 {"active": False, "description": "West"},
             ),
         ]
@@ -90,7 +91,7 @@ class AccountServiceTest(AccountMovementServiceCommonMixin, ServiceTestCaseMixin
 
     @parameterized.expand(
         [
-            ("every input valid", [("RIVENDELL", "Last Homely House"), ("LORIEN", "Caras Galadhon")], 12, None),
+            ("every input valid", [("RIVENDELL", "Last Homely House"), ("LORIEN", "Caras Galadhon")], 13, None),
             # All or nothing: the valid first input is not written either.
             ("the second input taken", [("RIVENDELL", "Last Homely House"), ("BREE", "Staddle")], 5, "__all__"),
         ]
@@ -171,6 +172,16 @@ class AccountServiceTest(AccountMovementServiceCommonMixin, ServiceTestCaseMixin
         self.assertEqual(len(accounts), 1)
         self.assertFalse(loaded & accounts[0].get_deferred_fields())
         self.assertIn("description", accounts[0].get_deferred_fields())
+
+    def test_read_virtual_field(self):
+        # The roles, the accounts, then one grouped read of its own. The sale has
+        # no category.
+        with self.assertNumQueries(3):
+            accounts = list(
+                async_to_sync(self.service.read)({"id": ACCOUNT_SHIRE_ID}, fields=["id", "uncategorized_movement_count"])
+            )
+
+        self.assertEqual(accounts[0].uncategorized_movement_count, 1)
 
     # ------------------------------------------
     # Update

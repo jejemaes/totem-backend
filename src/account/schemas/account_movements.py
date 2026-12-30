@@ -118,12 +118,25 @@ class AccountMovementFilterSchema(FilterSchema):
         description="`debit` for the expenses (negative amounts), `credit` for the "
         "revenues (positive amounts).",
     )
+    wrongly_categorized: Optional[bool] = Field(
+        None,
+        title="Wrongly Categorized",
+        description="Only the movements without category or with the category of "
+        "another account, or only the others.",
+    )
     search: Optional[str] = Field(
         None,
         q=["name__icontains", "reference__icontains"],
         title="Search Term",
         description="Search term in the name or the reference.",
     )
+
+    def filter_wrongly_categorized(self, value):
+        # `is None`, not `not value`: `false` is a filter too.
+        if value is None:
+            return Q()
+        condition = AccountMovement.wrongly_categorized_condition()
+        return condition if value else ~condition
 
     def filter_direction(self, value):
         # The sign of the amount is the direction: there is no column for it.

@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import F, Q
 from django.utils import timezone
 
 from account.choices import MovementOriginType
@@ -116,3 +117,14 @@ class AccountMovement(models.Model):
 
     def __str__(self):
         return self.name
+
+    @staticmethod
+    def wrongly_categorized_condition():
+        """The movements without category, or with the category of another account.
+        The service refuses the latter on every movement write; a category moved to
+        another account around it (the admin) leaves such movements behind. The one
+        definition shared by `Account.uncategorized_movement_count` and the
+        `wrongly_categorized` filter of the API."""
+        return Q(category__isnull=True) | (
+            Q(category__account__isnull=False) & ~Q(category__account=F("account"))
+        )

@@ -30,6 +30,7 @@ class AccountSchema(ModelSchema):
             "total_debit",
             "total_credit",
             "balance",
+            "uncategorized_movement_count",
             "create_date",
             "update_date",
         ]
@@ -50,8 +51,8 @@ class AccountUpdateSchema(ModelSchema):
         optional_fields = "__all__"
 
 
-# The totals are in no request schema: derived from the movements, and refused
-# there by `core.api.validation` anyway.
+# The totals and the count are in no request schema: derived from the movements,
+# and refused there by `core.api.validation` anyway.
 
 # ----------------------------------------------------
 # Filters Schemas

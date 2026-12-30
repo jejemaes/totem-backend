@@ -32,6 +32,7 @@ ACCOUNT_FIELDS = [
     "total_debit",
     "total_credit",
     "balance",
+    "uncategorized_movement_count",
     "create_date",
     "update_date",
 ]
@@ -141,14 +142,22 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             [str(pk) for pk in Account.objects.order_by(*order_by).values_list("pk", flat=True)],
         )
 
+    def test_list_ordering_by_a_virtual_field(self):
+        # `uncategorized_movement_count` has no column to order by.
+        response = self.do_request("GET", self.url, params={"ordering": "uncategorized_movement_count"})
+
+        self.assertEqual(response.status_code, 422)
+
     # Mint (roles), user, roles, count and page: the totals are columns, they cost
     # no query of their own however many accounts are listed.
     @parameterized.expand(
         [
-            ([], ACCOUNT_FIELDS, 5),  # default means all fields
+            ([], ACCOUNT_FIELDS, 6),  # default means all fields
             (["code"], ["id", "code"], 5),  # `id` is always returned
             (["balance"], ["id", "balance"], 5),
             (["total_debit", "total_credit", "balance"], ["id", "total_debit", "total_credit", "balance"], 5),
+            # Virtual: one grouped read of its own, whatever the number of accounts.
+            (["uncategorized_movement_count"], ["id", "uncategorized_movement_count"], 6),
         ]
     )
     def test_list_query_fields(self, query_fields, received_fields, query_count):
@@ -244,6 +253,7 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             (data["total_debit"], data["total_credit"], data["balance"]),
             ("-100.50", "150.00", "49.50"),
         )
+        self.assertEqual(data["uncategorized_movement_count"], 1)  # the mathom sale
 
     def test_retrieve_response_without_movements(self):
         response = self.do_request("GET", f"{self.url}{ACCOUNT_ID2}/")
@@ -637,6 +647,13 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         for amount in ("total_debit", "total_credit", "balance"):
             if amount in fields:
                 self.assertEqual(Decimal(api_data[amount]), getattr(obj, amount))
+        if "uncategorized_movement_count" in fields:
+            self.assertEqual(
+                api_data["uncategorized_movement_count"],
+                Account.objects.with_computed("uncategorized_movement_count")
+                .get(pk=obj.pk)
+                .uncategorized_movement_count,
+            )
         for date in ("create_date", "update_date"):
             if date in fields:
                 self.assertEqual(parse_datetime(api_data[date]), getattr(obj, date))

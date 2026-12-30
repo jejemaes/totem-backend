@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.utils import timezone
 from parameterized import parameterized
 
-from account.models import Account, AccountMovement
+from account.models import Account, AccountCategory, AccountMovement
 
 
 class TestAccountModel(TestCase):
@@ -16,9 +16,10 @@ class TestAccountModel(TestCase):
         cls.account = Account.objects.create(name="Shop", code="SHOP")
         cls.other_account = Account.objects.create(name="Bank", code="BANK")
 
-    def _movement(self, account, amount):
+    def _movement(self, account, amount, category=None):
         return AccountMovement.objects.create(
-            account=account, amount=Decimal(amount), name="Line", date=timezone.localdate()
+            account=account, amount=Decimal(amount), name="Line", date=timezone.localdate(),
+            category=category,
         )
 
     @parameterized.expand([("SHOP-2",), ("BANK_01",), ("A",), ("9",)])
@@ -99,3 +100,29 @@ class TestAccountModel(TestCase):
 
         for account in Account.objects.filter(pk__in=[a.pk for a in accounts]):
             self.assertEqual(account.balance, Decimal("7.00"))
+
+    # ------------------------------------------
+    # Virtual computed fields
+    # ------------------------------------------
+
+    def test_uncategorized_movement_count(self):
+        general = AccountCategory.objects.create(name="Rent")
+        own = AccountCategory.objects.create(name="Food", account=self.account)
+        foreign = AccountCategory.objects.create(name="Fuel", account=self.other_account)
+        self._movement(self.account, "-10.00")  # no category
+        self._movement(self.account, "-10.00", general)  # a general category is in scope
+        self._movement(self.account, "-10.00", own)
+        # Refused by the service, left behind by a category moved around it.
+        self._movement(self.account, "-10.00", foreign)
+        self._movement(self.other_account, "50.00")
+        self._movement(self.other_account, "-10.00", foreign)
+        empty = Account.objects.create(name="Empty", code="EMPTY")
+
+        # One query for the accounts, one for the counts, however many accounts.
+        with self.assertNumQueries(2):
+            counts = {
+                a.pk: a.uncategorized_movement_count
+                for a in Account.objects.with_computed("uncategorized_movement_count")
+            }
+
+        self.assertEqual(counts, {self.account.pk: 2, self.other_account.pk: 1, empty.pk: 0})

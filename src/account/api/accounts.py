@@ -34,7 +34,8 @@ class AccountController(
 
     list_response_schema: Schema = List[AccountSchema]
     list_filter_schema: FilterSchema = AccountFilterSchema
-    # The totals are stored columns, so they can be ordered by.
+    # The totals are stored columns, so they can be ordered by;
+    # `uncategorized_movement_count` is virtual, so it cannot.
     list_ordering_fields = [
         "code",
         "name",
