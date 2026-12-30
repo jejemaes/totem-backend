@@ -128,3 +128,20 @@ class AccountMovement(models.Model):
         return Q(category__isnull=True) | (
             Q(category__account__isnull=False) & ~Q(category__account=F("account"))
         )
+
+    @staticmethod
+    def wrongly_categorized_for_budget_condition(budget_id):
+        """The movements of the account of the budget without category, or with a
+        category the budget has no position for: those
+        `Budget.uncategorized_movement_count` counts. Subqueries rather than a read
+        of the positions first: a filter is built synchronously, then evaluated by
+        an async service, so it cannot query; this way it stays one statement."""
+        from .budget_position import BudgetPosition  # declared after this model
+
+        # A join, not a subquery: through the pk of one budget, an account comes
+        # out once.
+        return Q(account__budgets=budget_id) & (
+            Q(category__isnull=True)
+            # `BudgetPosition.category` is required: no NULL to defeat the NOT IN.
+            | ~Q(category__in=BudgetPosition.objects.filter(budget_id=budget_id).values("category_id"))
+        )

@@ -5,7 +5,7 @@ from django.utils.dateparse import parse_date, parse_datetime
 from freezegun import freeze_time
 from parameterized import parameterized
 
-from account.models import Account, AccountMovement, Expense
+from account.models import Account, AccountMovement, Budget, BudgetPosition, Expense
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from user.access_rights import get_user_scopes
@@ -13,6 +13,8 @@ from user.access_rights import get_user_scopes
 from .common import (
     ACCOUNT_ID1,
     ACCOUNT_ID2,
+    BUDGET_ID1,
+    BUDGET_ID2,
     CATEGORY_BREE_ID,
     CATEGORY_GENERAL_ID,
     CATEGORY_SHIRE_ID,
@@ -123,6 +125,10 @@ class AccountMovementAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             # A general category and one of its own account are both right.
             ({"wrongly_categorized": False}, [MOVEMENT_ID2, MOVEMENT_ID3]),
             ({"wrongly_categorized": False, "direction": "debit"}, [MOVEMENT_ID2, MOVEMENT_ID3]),
+            # Bag End plans Second Breakfast and Pipe-weed: only the sale is left.
+            ({"wrongly_categorized_budget": BUDGET_ID1}, [MOVEMENT_ID1]),
+            ({"wrongly_categorized_budget": BUDGET_ID2}, []),  # BREE has no movement
+            ({"wrongly_categorized_budget": "01JB0000000000000000000099"}, []),  # no budget
             ({"date_from": "2026-10-15"}, ALL_MOVEMENT_IDS),  # inclusive
             ({"date_to": "2026-10-15"}, ALL_MOVEMENT_IDS),  # inclusive
             ({"date_from": "2026-10-16"}, []),
@@ -158,10 +164,27 @@ class AccountMovementAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual({item["id"] for item in response.json()["results"]}, set(expected_pks))
 
+    def test_list_filter_wrongly_categorized_budget(self):
+        # A category the budget has no position for, a general one included.
+        BudgetPosition.objects.filter(budget_id=BUDGET_ID1, category_id=CATEGORY_GENERAL_ID).delete()
+
+        response = self.do_request("GET", self.url, params={"wrongly_categorized_budget": BUDGET_ID1})
+        data = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({item["id"] for item in data["results"]}, {MOVEMENT_ID1, MOVEMENT_ID2})
+        # The movements the budget counts, one by one.
+        self.assertEqual(
+            data["count"],
+            Budget.objects.with_computed("uncategorized_movement_count").get(pk=BUDGET_ID1)
+            .uncategorized_movement_count,
+        )
+
     @parameterized.expand(
         [
             ({"direction": "sideways"}, "direction"),
             ({"wrongly_categorized": "maybe"}, "wrongly_categorized"),
+            ({"wrongly_categorized_budget": "not-a-ulid"}, "wrongly_categorized_budget"),
             ({"date_from": "not a date"}, "date_from"),
             ({"date_to": "2026-10-14T09:30:00Z"}, "date_to"),  # a time of day is no date
         ]
