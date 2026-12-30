@@ -38,4 +38,6 @@ class AccountSchemaTest(SimpleTestCase):
     @parameterized.expand([(AccountCreateSchema,), (AccountUpdateSchema,)])
     def test_totals_are_on_no_write_schema(self, schema):
         # Derived from the movements: no request schema carries them.
-        self.assertFalse({"total_debit", "total_credit", "balance"} & set(schema.model_fields))
+        self.assertFalse(
+            {"total_debit", "total_credit", "balance", "uncategorized_movement_count"} & set(schema.model_fields)
+        )

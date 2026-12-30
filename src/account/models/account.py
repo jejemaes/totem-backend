@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django.core.validators import RegexValidator
 from django.db import models
-from django.db.models import F, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 
 from core.orm.fields import ComputedField, ComputedQuerySetMixin, ULIDField
@@ -71,6 +71,16 @@ class Account(models.Model):
         stored=True,
         help_text="Total credit plus total debit: the sum of every movement.",
     )
+    # Virtual: storing it would refresh the account on each write of a category as
+    # well as of a movement. Prefetch rather than annotation: no SQL expression,
+    # so nothing to order by. The movements it counts are those the
+    # `wrongly_categorized` filter of their API finds.
+    uncategorized_movement_count = ComputedField(
+        "Uncategorized Movement Count",
+        output_field=models.IntegerField(),
+        prefetch_method="prefetch_uncategorized_movement_count",
+        help_text="Movements without category, or whose category belongs to another account.",
+    )
 
     create_date = models.DateTimeField("Create Date", auto_now_add=True)
     update_date = models.DateTimeField("Update Date", auto_now=True)
@@ -128,3 +138,18 @@ class Account(models.Model):
     @classmethod
     def prefetch_total_credit(cls, instances):
         return cls._sum_movements(instances, Q(amount__gt=0))
+
+    @classmethod
+    def prefetch_uncategorized_movement_count(cls, instances):
+        from .account_movement import AccountMovement  # declared after this model
+
+        counts = dict(
+            AccountMovement.objects.filter(
+                AccountMovement.wrongly_categorized_condition(), account_id__in=[i.pk for i in instances]
+            )
+            .order_by()
+            .values("account_id")
+            .annotate(n=Count("pk"))
+            .values_list("account_id", "n")
+        )
+        return {i.pk: counts.get(i.pk, 0) for i in instances}
