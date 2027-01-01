@@ -64,13 +64,14 @@ class ProjectServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin, TestCa
         [
             # The roles, the user resolved, then the savepoint, the insert, the
             # access rules checked on the rows, the release; then the two totals
-            # primed for the caller (`prime_computed_values`), one read each.
+            # and the expense count primed for the caller
+            # (`prime_computed_values`), one read each.
             # Created, and not stamped yet.
-            ("the user left out: the acting user", {}, 8,
+            ("the user left out: the acting user", {}, 9,
              {"user_id": UUID(USER_FRODON_ID), "active": True, "status": "created", "date_start": None, "date_end": None}),
-            ("the user given", {"user": USER_SAM_ID}, 8, {"user_id": UUID(USER_SAM_ID)}),
+            ("the user given", {"user": USER_SAM_ID}, 9, {"user_id": UUID(USER_SAM_ID)}),
             # Given, even as null, a field is never overwritten by its default.
-            ("the user explicitly null", {"user": None}, 7, {"user_id": None}),
+            ("the user explicitly null", {"user": None}, 8, {"user_id": None}),
         ]
     )
     def test_create(self, label, values, query_count, expected_values):

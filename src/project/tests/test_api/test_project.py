@@ -7,7 +7,7 @@ from django.utils.dateparse import parse_datetime
 from freezegun import freeze_time
 from parameterized import parameterized
 
-from account.models import Account, Budget
+from account.models import Account, Budget, Expense
 from contact.models import Contact
 from document.models import DocumentFolder
 from authentication.testing import mint_access_token
@@ -52,6 +52,7 @@ PROJECT_FIELDS = [
     "active",
     "total_planned_amount",
     "total_practical_amount",
+    "expense_count",
     "account",
     "budget",
     "document_folder",
@@ -237,7 +238,8 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             # relation, the account, the budget and the folder included: their
             # foreign key is loaded with them; and one per total, a virtual field.
             # No project has a contact here: its prefetch has no key to read.
-            ([], PROJECT_FIELDS, 11),  # default means all fields
+            ([], PROJECT_FIELDS, 12),  # default means all fields
+            (["expense_count"], ["id", "expense_count"], 6),
             (["contact"], ["id", "contact"], 5),
             (["total_planned_amount", "total_practical_amount"],
              ["id", "total_planned_amount", "total_practical_amount"], 7),
@@ -346,6 +348,27 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     # ------------------------------------------
     # Retrieve Operation
     # ------------------------------------------
+
+    @parameterized.expand(
+        [
+            ("two expenses on the account", PROJECT_ID1, 2),
+            # An expense of another account is not the project's.
+            ("none on the account", PROJECT_ID3, 0),
+            # No account: zero, not null.
+            ("no account", PROJECT_ID2, 0),
+        ]
+    )
+    def test_retrieve_response_expense_count(self, label, pk, count):
+        Expense.objects.bulk_create([
+            Expense(name="Lembas", account=self.account_ring, amount_subtotal=Decimal("10.00")),
+            Expense(name="Rope", account=self.account_ring, amount_subtotal=Decimal("5.00")),
+            Expense(name="Pipe-weed", account=self.account_shire, amount_subtotal=Decimal("3.00")),
+        ])
+
+        response = self.do_request("GET", f"{self.url}{pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["expense_count"], count)
 
     @parameterized.expand(
         [
@@ -702,6 +725,10 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
                 api_data["contact"],
                 {"id": obj.contact.pk, "display_name": obj.contact.display_name, "is_company": obj.contact.is_company}
                 if obj.contact else None,
+            )
+        if "expense_count" in fields:
+            self.assertEqual(
+                api_data["expense_count"], Project.objects.with_computed("expense_count").get(pk=obj.pk).expense_count
             )
         totals = [name for name in ("total_planned_amount", "total_practical_amount") if name in fields]
         if totals:

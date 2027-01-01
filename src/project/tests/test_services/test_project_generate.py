@@ -33,8 +33,8 @@ class ProjectGenerateServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin
             # The creation of `ProjectServiceTest`, then the account inserted and
             # its stored totals refreshed: the budgets reading it looked up, the
             # account read, its two totals summed and written.
-            ("with an account", True, 15),
-            ("without account", False, 8),
+            ("with an account", True, 16),
+            ("without account", False, 9),
         ]
     )
     def test_generate(self, label, option_account, query_count):

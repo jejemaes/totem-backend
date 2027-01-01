@@ -52,7 +52,7 @@ class ProjectController(
 
     list_response_schema: Schema = List[ProjectSchema]
     list_filter_schema: FilterSchema = ProjectFilterSchema
-    # The totals are virtual: nothing to order by.
+    # The totals and the count are virtual: nothing to order by.
     list_ordering_fields = ["code", "name", "status", "date_start", "date_end", "active", "create_date"]
     list_ordering_default_fields = ["code"]
 
