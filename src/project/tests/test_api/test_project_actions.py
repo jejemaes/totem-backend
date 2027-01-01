@@ -49,8 +49,6 @@ class ProjectActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             "code": "ROHAN",
             "name": "Ride of the Rohirrim",
             "user": USER_ID2,
-            "date_start": "2026-11-01",
-            "date_end": "2026-12-01",
             "note": "<p>Forth Eorlingas</p>",
             "option_account": True,
         }
@@ -78,10 +76,13 @@ class ProjectActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("the code of an account, no account", {"code": "SHIRE", "option_account": False}, 201, None),
             ("a malformed user", {"user": "frodon"}, 422, "user"),
             ("no user", {"user": None}, 201, None),
-            ("the end before the start", {"date_end": "2026-10-31"}, 422, "date_end"),
             ("a script in the note", {"note": "<script>alert('Sauron')</script>"}, 422, "note"),
-            # Neither the activity nor an option not implemented yet.
+            # Neither what the server owns -- the activity, the status and the
+            # dates it stamps -- nor an option not implemented yet.
             ("active", {"active": False}, 422, "active"),
+            ("status", {"status": "running"}, 422, "status"),
+            ("date_start", {"date_start": "2026-11-01T00:00:00Z"}, 422, "date_start"),
+            ("date_end", {"date_end": "2026-12-01T00:00:00Z"}, 422, "date_end"),
             ("option_document", {"option_document": True}, 422, "option_document"),
         ]
     )
@@ -107,12 +108,14 @@ class ProjectActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         )
         self.assertEqual((account.code, account.name, account.active), ("ROHAN", "Ride of the Rohirrim", True))
         self.assertEqual(
-            {name: data[name] for name in ("code", "name", "date_start", "date_end", "note", "active")},
+            {name: data[name] for name in ("code", "name", "status", "date_start", "date_end", "note", "active")},
             {
                 "code": "ROHAN",
                 "name": "Ride of the Rohirrim",
-                "date_start": "2026-11-01",
-                "date_end": "2026-12-01",
+                # Created, so not stamped yet.
+                "status": "created",
+                "date_start": None,
+                "date_end": None,
                 "note": "<p>Forth Eorlingas</p>",
                 "active": True,
             },

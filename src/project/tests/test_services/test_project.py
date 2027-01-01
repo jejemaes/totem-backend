@@ -1,9 +1,10 @@
-from datetime import date
+from datetime import datetime, timezone
 from uuid import UUID
 
 from asgiref.sync import async_to_sync
 from django.core.exceptions import PermissionDenied
 from django.test import TestCase
+from freezegun import freeze_time
 from parameterized import parameterized
 
 from account.models import Account
@@ -26,6 +27,11 @@ from .common_project import (
 )
 
 ALL_PROJECT_IDS = [PROJECT_RING_ID, PROJECT_GONDOR_ID, PROJECT_MORIA_ID]
+
+NOW = datetime(2026, 10, 15, 11, 12, 13, tzinfo=timezone.utc)  # frozen where stamped
+RING_START = datetime(2026, 9, 23, 8, 0, tzinfo=timezone.utc)
+MORIA_START = datetime(2026, 1, 10, 8, 0, tzinfo=timezone.utc)
+MORIA_END = datetime(2026, 2, 20, 17, 30, tzinfo=timezone.utc)
 
 OWN = ["project_manage_own"]
 ALL = ["project_manage_all"]
@@ -58,12 +64,12 @@ class ProjectServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin, TestCa
         [
             # The roles, the user resolved, then the savepoint, the insert, the
             # access rules checked on the rows, the release.
-            ("the user left out: the acting user", {}, 6, {"user_id": UUID(USER_FRODON_ID), "active": True}),
+            # Created, and not stamped yet.
+            ("the user left out: the acting user", {}, 6,
+             {"user_id": UUID(USER_FRODON_ID), "active": True, "status": "created", "date_start": None, "date_end": None}),
             ("the user given", {"user": USER_SAM_ID}, 6, {"user_id": UUID(USER_SAM_ID)}),
             # Given, even as null, a field is never overwritten by its default.
             ("the user explicitly null", {"user": None}, 5, {"user_id": None}),
-            ("the dates", {"date_start": "2026-11-01", "date_end": "2026-11-01"}, 6,
-             {"date_start": date(2026, 11, 1), "date_end": date(2026, 11, 1)}),
         ]
     )
     def test_create(self, label, values, query_count, expected_values):
@@ -79,7 +85,6 @@ class ProjectServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin, TestCa
     @parameterized.expand(
         [
             # A lower case code is refused by the schema: see `test_schemas`.
-            ("the end before the start", {"date_start": "2026-11-02", "date_end": "2026-11-01"}, 0, "date_end"),
             # The constraints, reported unkeyed.
             ("the code of a project", {"code": "RING"}, "__all__", "__all__"),
             ("the name of a project", {"name": "Siege of Gondor"}, "__all__", "__all__"),
@@ -124,9 +129,9 @@ class ProjectServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin, TestCa
 
     @parameterized.expand(
         [
-            ("acting user", True, {"user": USER_FRODON_ID, "date_start": None, "date_end": None, "note": None}),
+            ("acting user", True, {"user": USER_FRODON_ID, "note": None}),
             # An API key acts as nobody: the project is in charge of nobody.
-            ("no acting user", False, {"user": "None", "date_start": None, "date_end": None, "note": None}),
+            ("no acting user", False, {"user": "None", "note": None}),
         ]
     )
     def test_default_values(self, label, with_user, expected):
@@ -200,7 +205,8 @@ class ProjectServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin, TestCa
 
     @parameterized.expand(
         [
-            ("the end before the start", {"date_end": "2026-09-22"}, PROJECT_RING_ID, "date_end"),
+            # Backward: running does not go back to created.
+            ("the status moved back", {"status": "created"}, PROJECT_RING_ID, "status"),
             ("the code of a project", {"code": "GONDOR"}, "__all__", "__all__"),
             # Free among the projects, taken among the accounts: refused by the
             # account, and the project rolled back with it.
@@ -221,10 +227,54 @@ class ProjectServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin, TestCa
         )
 
     def test_update_partial(self):
-        async_to_sync(self.service.update)({"id": PROJECT_RING_ID}, ProjectUpdateSchema(date_start="2026-01-01"))
+        async_to_sync(self.service.update)({"id": PROJECT_RING_ID}, ProjectUpdateSchema(note="<p>Fly</p>"))
 
         project = Project.objects.get(pk=PROJECT_RING_ID)
-        self.assertEqual((project.date_start, project.date_end), (date(2026, 1, 1), date(2027, 3, 25)))
+        self.assertEqual(
+            (project.name, project.status, project.date_start, project.note),
+            ("Quest of the Ring", "running", RING_START, "<p>Fly</p>"),
+        )
+
+    # One update, several records: each stamped after the status it had. The
+    # queries: the roles, the rows read for the rules of a move, the UPDATE, the
+    # accounts to carry nothing to; within the savepoint.
+    @parameterized.expand(
+        [
+            ("to running", [PROJECT_RING_ID, PROJECT_GONDOR_ID], "running", 6,
+             {PROJECT_RING_ID: ("running", RING_START, None), PROJECT_GONDOR_ID: ("running", NOW, None)}),
+            ("to finished", [PROJECT_RING_ID, PROJECT_GONDOR_ID, PROJECT_MORIA_ID], "finished", 6,
+             {PROJECT_RING_ID: ("finished", RING_START, NOW), PROJECT_GONDOR_ID: ("finished", None, NOW),
+              PROJECT_MORIA_ID: ("finished", MORIA_START, MORIA_END)}),
+            ("to created", [PROJECT_GONDOR_ID, PROJECT_MORIA_ID], "created", 6,
+             {PROJECT_GONDOR_ID: ("created", None, None), PROJECT_MORIA_ID: ("created", None, None)}),
+        ]
+    )
+    @freeze_time("2026-10-15 11:12:13")
+    def test_update_status(self, label, pks, status, query_count, expected):
+        with self.assertNumQueries(query_count):
+            count, _queryset = async_to_sync(self.service.update)({"id__in": pks}, ProjectUpdateSchema(status=status))
+
+        self.assertEqual(count, len(pks))
+        self.assertEqual(
+            {pk: tuple(values) for pk, *values in Project.objects.filter(pk__in=pks).values_list(
+                "pk", "status", "date_start", "date_end"
+            )},
+            expected,
+        )
+
+    def test_update_status_among_others(self):
+        # Gondor may stay created, the Ring may not go back to it: nothing is written.
+        with self.assertRaises(ServiceValidationMultiError) as ctx:
+            async_to_sync(self.service.update)(
+                {"id__in": [PROJECT_RING_ID, PROJECT_GONDOR_ID]}, ProjectUpdateSchema(status="created")
+            )
+
+        self.assertEqual(list(ctx.exception.dict()), [PROJECT_RING_ID])
+        self.assertEqual(
+            dict(Project.objects.values_list("pk", "status")),
+            {PROJECT_RING_ID: "running", PROJECT_GONDOR_ID: "created", PROJECT_MORIA_ID: "finished"},
+        )
+        self.assertEqual(Project.objects.get(pk=PROJECT_RING_ID).date_start, RING_START)
 
     def test_update_refuses_a_dict(self):
         with self.assertRaises(TypeError):

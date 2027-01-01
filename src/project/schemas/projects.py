@@ -50,6 +50,7 @@ class ProjectSchema(ModelSchema):
             "code",
             "name",
             "user",
+            "status",
             "date_start",
             "date_end",
             "note",
@@ -63,8 +64,8 @@ class ProjectSchema(ModelSchema):
 class ProjectCreateSchema(ModelSchema):
     class Meta:
         model = Project
-        fields = ["code", "name", "user", "date_start", "date_end", "note"]
-        optional_fields = ["user", "date_start", "date_end", "note"]
+        fields = ["code", "name", "user", "note"]
+        optional_fields = ["user", "note"]
 
 
 class ProjectGenerateSchema(ProjectCreateSchema):
@@ -88,14 +89,16 @@ class ProjectGenerateSchema(ProjectCreateSchema):
 class ProjectUpdateSchema(ModelSchema):
     class Meta:
         model = Project
-        fields = ["code", "name", "user", "date_start", "date_end", "note"]
+        fields = ["code", "name", "user", "status", "note"]
         optional_fields = "__all__"
 
 
 # No `active` in the create and update schemas: a project starts active, and is
 # archived or restored through `toggle-archive` only, which carries it to what
-# the project generated. No `option_*` in the update schema: the options are
-# chosen once, when the project is generated.
+# the project generated. No `status` in the create schema: a project starts
+# created. No dates in either: they are stamped when the status moves (see
+# `ProjectService`). No `option_*` in the update schema: the options are chosen
+# once, when the project is generated.
 
 # ----------------------------------------------------
 # Filters Schemas
@@ -134,29 +137,35 @@ class ProjectFilterSchema(FilterSchema):
         title="Active",
         description="Only the active, or only the archived projects.",
     )
-    date_start_from: Optional[datetime.date] = Field(
+    status: MultiValue(str, allow_null=False) = Field(
+        None,
+        q="status",
+        title="Status",
+        description="Comma-separated statuses (`created`, `running`, `finished`).",
+    )
+    date_start_from: Optional[datetime.datetime] = Field(
         None,
         q="date_start__gte",
         title="Start Date From",
-        description="Projects starting on or after this date.",
+        description="Projects that started running at or after this moment.",
     )
-    date_start_to: Optional[datetime.date] = Field(
+    date_start_to: Optional[datetime.datetime] = Field(
         None,
         q="date_start__lte",
         title="Start Date To",
-        description="Projects starting on or before this date.",
+        description="Projects that started running at or before this moment.",
     )
-    date_end_from: Optional[datetime.date] = Field(
+    date_end_from: Optional[datetime.datetime] = Field(
         None,
         q="date_end__gte",
         title="End Date From",
-        description="Projects ending on or after this date.",
+        description="Projects that finished at or after this moment.",
     )
-    date_end_to: Optional[datetime.date] = Field(
+    date_end_to: Optional[datetime.datetime] = Field(
         None,
         q="date_end__lte",
         title="End Date To",
-        description="Projects ending on or before this date.",
+        description="Projects that finished at or before this moment.",
     )
     has_account: Optional[bool] = Field(
         None,
