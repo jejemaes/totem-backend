@@ -9,6 +9,8 @@ from core.schemas import ModelSchema
 from user.schemas import UserDisplayNameSchema
 from account.models import Budget
 
+from project.schemas import ProjectDisplayNameSchema
+
 from .accounts import AccountDisplayNameSchema
 
 # ----------------------------------------------------
@@ -25,6 +27,7 @@ class BudgetDisplayNameSchema(ModelSchema):
 class BudgetSchema(ModelSchema):
     user: Optional[UserDisplayNameSchema] = None
     account: Optional[AccountDisplayNameSchema] = None
+    project: Optional[ProjectDisplayNameSchema] = None
 
     class Meta:
         model = Budget
@@ -35,6 +38,7 @@ class BudgetSchema(ModelSchema):
             "account",
             "active",
             "note",
+            "project",
             "total_planned_amount",
             "total_practical_amount",
             "uncategorized_movement_count",
@@ -59,7 +63,9 @@ class BudgetUpdateSchema(ModelSchema):
 
 
 # No `account` in the update schema: the positions were chosen among the
-# categories of that account, a move would leave them on another one.
+# categories of that account, a move would leave them on another one. Nor
+# `project` in either: a budget is linked to its project when the project
+# generates it, and never after.
 
 # ----------------------------------------------------
 # Filters Schemas
@@ -98,4 +104,11 @@ class BudgetFilterSchema(FilterSchema):
         None,
         title="Active",
         description="Only the active, or only the inactive budgets.",
+    )
+    project: MultiValue(ULID) = Field(
+        None,
+        q="project__id",
+        title="Project",
+        description="Comma-separated identifiers of the projects, `null` for the "
+        "budgets of no project.",
     )

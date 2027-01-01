@@ -44,6 +44,17 @@ class Budget(models.Model):
     )
     active = models.BooleanField("Active", default=True)
     note = HtmlField("Note", null=True, blank=True)
+    # As `Account.project`: what tells the budget is locked, its name, user and
+    # activity written through its project only (see `BudgetService`).
+    project = models.OneToOneField(
+        "project.Project",
+        verbose_name="Project",
+        related_name="budget",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        help_text="The project that generated the budget, and owns its name, user and activity.",
+    )
 
     total_planned_amount = ComputedField(
         "Total Planned Amount",

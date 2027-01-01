@@ -374,9 +374,11 @@ class BudgetServiceTest(BudgetLineServiceCommonMixin, ServiceTestCaseMixin, Test
     @parameterized.expand(
         [
             # The positions and lines cascade; the other budget keeps its own.
-            ("a budget", {"id": BUDGET_BAGEND_ID}, 22, 1, [BUDGET_PONY_ID]),
-            ("every budget", {}, 22, 2, []),
-            ("nothing matches", {"id": BUDGET_UNKNOWN_ID}, 5, 0, ALL_BUDGET_IDS),
+            # One more, first: whether a project generated one of them
+            # (`_delete_preprocess`).
+            ("a budget", {"id": BUDGET_BAGEND_ID}, 23, 1, [BUDGET_PONY_ID]),
+            ("every budget", {}, 23, 2, []),
+            ("nothing matches", {"id": BUDGET_UNKNOWN_ID}, 6, 0, ALL_BUDGET_IDS),
         ]
     )
     def test_delete(self, label, filters, query_count, affected, remaining_pks):
