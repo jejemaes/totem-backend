@@ -3,6 +3,8 @@ from parameterized import parameterized
 
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
+from document.models import DocumentFolder
+from project.models import Project
 from user.access_rights import get_user_scopes
 
 from .common import (
@@ -18,10 +20,12 @@ from .common import (
 FOLDER_ID5 = "01JF0000000000000000000099"  # matches no folder
 
 # The folders of `CommonTestMixin`, as the route nests them, the siblings by name.
-RINGS = {"id": FOLDER_RINGS_ID, "name": "Rings", "children": []}
-COUNCIL = {"id": FOLDER_COUNCIL_ID, "name": "Council", "children": [RINGS]}
-ARCHIVES = {"id": FOLDER_ARCHIVES_ID, "name": "Archives of Rivendell", "children": [COUNCIL]}
-INBOX = {"id": FOLDER_INBOX_ID, "name": "Inbox", "children": []}
+RINGS = {"id": FOLDER_RINGS_ID, "name": "Rings", "project": None, "children": []}
+COUNCIL = {"id": FOLDER_COUNCIL_ID, "name": "Council", "project": None, "children": [RINGS]}
+ARCHIVES = {"id": FOLDER_ARCHIVES_ID, "name": "Archives of Rivendell", "project": None, "children": [COUNCIL]}
+INBOX = {"id": FOLDER_INBOX_ID, "name": "Inbox", "project": None, "children": []}
+
+PROJECT_INBOX_ID = "01JR0000000000000000000001"
 
 
 class DocumentFolderActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
@@ -87,8 +91,22 @@ class DocumentFolderActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
                     **ARCHIVES,
                     "children": [{**COUNCIL, "children": []}, RINGS],
                 },
-                {**INBOX, "children": [{"id": created["id"], "name": "Annals", "children": []}]},
+                {**INBOX, "children": [{"id": created["id"], "name": "Annals", "project": None, "children": []}]},
             ],
+        )
+
+    def test_tree_response_with_a_project(self):
+        # Loaded with the tree: no query more.
+        project = Project.objects.create(id=PROJECT_INBOX_ID, code="INBOX", name="Inbox")
+        DocumentFolder.objects.filter(pk=FOLDER_INBOX_ID).update(project=project)
+
+        with self.assertNumQueries(4):
+            response = self.do_request("GET", self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            [ARCHIVES, {**INBOX, "project": {"id": PROJECT_INBOX_ID, "code": "INBOX", "name": "Inbox"}}],
         )
 
     def test_tree_is_not_the_retrieve_of_an_id(self):

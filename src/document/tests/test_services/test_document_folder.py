@@ -288,9 +288,11 @@ class DocumentFolderServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin
 
     @parameterized.expand(
         [
-            ("an empty folder", {"id": FOLDER_INBOX_ID}, 7, 1),
-            ("an empty leaf", {"id": FOLDER_LETTERS_ID}, 7, 1),
-            ("nothing matches", {"id": FOLDER_UNKNOWN_ID}, 4, 0),
+            # One query first: whether a project generated one of them
+            # (`_delete_preprocess`).
+            ("an empty folder", {"id": FOLDER_INBOX_ID}, 8, 1),
+            ("an empty leaf", {"id": FOLDER_LETTERS_ID}, 8, 1),
+            ("nothing matches", {"id": FOLDER_UNKNOWN_ID}, 5, 0),
         ]
     )
     def test_delete(self, label, filters, query_count, affected):
@@ -313,8 +315,9 @@ class DocumentFolderServiceTest(DocumentServiceCommonMixin, ServiceTestCaseMixin
     )
     def test_delete_protected(self, label, filters, relation):
         # Refused by the collector, before any DELETE, once it has looked up
-        # both protecting relations: the documents and the folders.
-        with self.assertNumQueries(7):
+        # both protecting relations: the documents and the folders. After the
+        # check that no project generated it.
+        with self.assertNumQueries(8):
             with self.assertRaises(ServiceValidationMultiError) as ctx:
                 async_to_sync(self.service.delete)(filters)
 

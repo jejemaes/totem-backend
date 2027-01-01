@@ -5,6 +5,7 @@ from django.test import TestCase
 from parameterized import parameterized
 
 from account.models import Account, Budget
+from document.models import DocumentFolder
 from core.testing import ServiceTestCaseMixin
 from project.schemas import ProjectFilterSchema, ProjectUpdateSchema
 from project.services import ProjectService
@@ -18,6 +19,7 @@ from .common_project import (
 )
 
 BUDGET_RING_ID = "01JB0000000000000000000011"
+FOLDER_RING_ID = "01JF0000000000000000000011"
 
 
 class ProjectBudgetServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin, TestCase):
@@ -68,3 +70,14 @@ class ProjectBudgetServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin, 
         async_to_sync(self.service.toggle_archive)(ProjectFilterSchema(id=[PROJECT_RING_ID]), is_active)
 
         self.assertEqual(Budget.objects.get(pk=BUDGET_RING_ID).active, is_active)
+
+    def test_update_carries_the_name_to_the_folder(self):
+        # With the budget here: the folder is carried the name the same way.
+        DocumentFolder.objects.create(
+            id=FOLDER_RING_ID, name="Quest of the Ring", parent_path=f"{FOLDER_RING_ID}/", project=self.project_ring
+        )
+
+        async_to_sync(self.service.update)({"id": PROJECT_RING_ID}, ProjectUpdateSchema(name="Return of the King"))
+
+        self.assertEqual(DocumentFolder.objects.get(pk=FOLDER_RING_ID).name, "Return of the King")
+        self.assertEqual(Budget.objects.get(pk=BUDGET_RING_ID).name, "Return of the King")

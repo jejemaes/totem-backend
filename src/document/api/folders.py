@@ -97,8 +97,10 @@ class DocumentFolderController(
         than shown nameless: none is registered for the folders yet, and when
         one is, what a hidden folder shows is its decision to make.
         """
+        project = node.data.project
         return {
             "id": node.data.pk,
             "name": node.data.name,
+            "project": {"id": project.pk, "code": project.code, "name": project.name} if project else None,
             "children": [cls._tree_node(child) for child in node.children if child.data is not None],
         }

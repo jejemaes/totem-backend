@@ -4,6 +4,7 @@ from django.test import TestCase
 from parameterized import parameterized
 
 from account.models import Account, Budget
+from document.models import DocumentFolder
 from core.services.exceptions import ServiceValidationMultiError
 from core.testing import ServiceTestCaseMixin
 from project.models import Project
@@ -150,3 +151,34 @@ class ProjectGenerateServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin
 
         self.assertEqual(Project.objects.count(), INITIAL_PROJECT_COUNT)
         self.assertFalse(Budget.objects.exists())
+
+    # ------------------------------------------
+    # Document Folder
+    # ------------------------------------------
+
+    @parameterized.expand(
+        [
+            ("alone", {"option_document": True}),
+            ("with an account and a budget", {"option_document": True, "option_account": True, "option_budget": True}),
+        ]
+    )
+    def test_generate_with_a_folder(self, label, options):
+        project = async_to_sync(self.service.generate)(ProjectGenerateSchema(**self.payload, **options))
+
+        folder = DocumentFolder.objects.get(project=project)
+        # At the top, its path its own pk, as a root created by the service has it.
+        self.assertEqual(
+            (folder.name, folder.parent_id, folder.parent_path),
+            ("Ride of the Rohirrim", None, f"{folder.pk}/"),
+        )
+        self.assertEqual(Account.objects.filter(project=project).exists(), "option_account" in options)
+
+    def test_generate_a_folder_rolls_back_with_the_account(self):
+        # The account refused: no project, no folder.
+        with self.assertRaises(ServiceValidationMultiError):
+            async_to_sync(self.service.generate)(
+                ProjectGenerateSchema(**{**self.payload, "code": "SHIRE"}, option_account=True, option_document=True)
+            )
+
+        self.assertEqual(Project.objects.count(), INITIAL_PROJECT_COUNT)
+        self.assertFalse(DocumentFolder.objects.exists())

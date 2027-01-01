@@ -3,6 +3,7 @@ from freezegun import freeze_time
 from parameterized import parameterized
 
 from account.models import Account, Budget
+from document.models import DocumentFolder
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from project.models import Project
@@ -87,7 +88,11 @@ class ProjectActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("status", {"status": "running"}, 422, "status"),
             ("date_start", {"date_start": "2026-11-01T00:00:00Z"}, 422, "date_start"),
             ("date_end", {"date_end": "2026-12-01T00:00:00Z"}, 422, "date_end"),
-            ("option_document", {"option_document": True}, 422, "option_document"),
+            ("option_task", {"option_task": True}, 422, "option_task"),
+            ("with a folder", {"option_document": True}, 201, None),
+            ("no document option", {"option_document": None}, 422, "option_document"),
+            # A folder needs no account.
+            ("a folder without account", {"option_account": False, "option_document": True}, 201, None),
         ]
     )
     def test_generate_request(self, label, extra_body, status_code, error_field):
@@ -155,12 +160,43 @@ class ProjectActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(response.status_code, status_code)
         self.assertEqual(Budget.objects.filter(name="Ride of the Rohirrim").exists(), status_code == 201)
 
+    def test_generate_response_with_a_folder(self):
+        response = self.do_request(
+            "POST", self.url_generate, data={**self.payload_generate, "option_document": True}
+        )
+        data = response.json()
+
+        self.assertEqual(response.status_code, 201)
+        folder = DocumentFolder.objects.get(project_id=data["id"])
+        self.assertEqual(data["document_folder"], {"id": folder.pk, "name": "Ride of the Rohirrim"})
+        # At the top.
+        self.assertEqual((folder.parent_id, folder.parent_path), (None, f"{folder.pk}/"))
+
+    @parameterized.expand(
+        [
+            # Generating the folder needs no folder scope either.
+            (["totem.project.create"], 201),
+            (["totem.documentfolder.create"], 403),
+        ]
+    )
+    def test_generate_with_a_folder_user_access_rights(self, permissions, status_code):
+        self.role.permissions = permissions
+        self.role.save()
+
+        response = self.do_request(
+            "POST", self.url_generate, data={**self.payload_generate, "option_document": True}
+        )
+
+        self.assertEqual(response.status_code, status_code)
+        self.assertEqual(DocumentFolder.objects.filter(name="Ride of the Rohirrim").exists(), status_code == 201)
+
     def test_generate_response_without_account(self):
         response = self.do_request("POST", self.url_generate, data={**self.payload_generate, "option_account": False})
 
         self.assertEqual(response.status_code, 201)
         self.assertIsNone(response.json()["account"])
         self.assertIsNone(response.json()["budget"])
+        self.assertIsNone(response.json()["document_folder"])
         self.assertEqual(Account.objects.count(), INITIAL_ACCOUNT_COUNT)
 
     def test_generate_defaults(self):

@@ -7,6 +7,7 @@ from parameterized import parameterized
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from document.models import Document, DocumentFolder
+from project.models import Project
 from user.access_rights import get_user_scopes
 
 from .common import (
@@ -24,7 +25,7 @@ FOLDER_ID5 = "01JF0000000000000000000099"  # matches no folder
 
 ALL_FOLDER_IDS = [FOLDER_ARCHIVES_ID, FOLDER_COUNCIL_ID, FOLDER_RINGS_ID, FOLDER_INBOX_ID]
 
-FOLDER_FIELDS = ["id", "name", "parent", "parent_path", "create_date", "update_date"]
+FOLDER_FIELDS = ["id", "name", "parent", "parent_path", "project", "create_date", "update_date"]
 
 # The fields of the creation having a default: the nullable `parent`; `name` has none.
 FOLDER_DEFAULT_FIELDS = ["parent"]
@@ -458,6 +459,38 @@ class DocumentFolderAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         )
         self.assertEqual(Document.objects.get(pk=DOCUMENT_NOTES_ID).folder_id, FOLDER_COUNCIL_ID)
 
+    @parameterized.expand(
+        [
+            ("a name", {"name": "Outbox"}, 422, ["name"]),
+            # The value it holds: a record sent back unchanged.
+            ("the same name", {"name": "Inbox"}, 200, []),
+            # Moved like any folder.
+            ("a parent", {"parent": FOLDER_ARCHIVES_ID}, 200, []),
+        ]
+    )
+    def test_update_a_folder_of_a_project(self, label, body, status_code, error_fields):
+        DocumentFolder.objects.filter(pk=FOLDER_INBOX_ID).update(
+            project=Project.objects.create(code="INBOX", name="Inbox")
+        )
+
+        response = self.do_request("PATCH", f"{self.url}{FOLDER_INBOX_ID}/", data=body)
+
+        self.assertEqual(response.status_code, status_code)
+        if error_fields:
+            self.assertEqual([detail["loc"][-1] for detail in response.json()["detail"]], error_fields)
+        self.assertEqual(DocumentFolder.objects.get(pk=FOLDER_INBOX_ID).name, "Inbox")
+
+    def test_delete_a_folder_of_a_project(self):
+        # The project is archived instead.
+        DocumentFolder.objects.filter(pk=FOLDER_INBOX_ID).update(
+            project=Project.objects.create(code="INBOX", name="Inbox")
+        )
+
+        response = self.do_request("DELETE", f"{self.url}{FOLDER_INBOX_ID}/")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertTrue(DocumentFolder.objects.filter(pk=FOLDER_INBOX_ID).exists())
+
     def test_update_not_found(self):
         response = self.do_request("PATCH", f"{self.url}{FOLDER_ID5}/", data=self.payload_update)
 
@@ -593,6 +626,11 @@ class DocumentFolderAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             self.assertEqual(api_data["parent"], {"id": obj.parent.pk, "name": obj.parent.name} if obj.parent else None)
         if "parent_path" in fields:
             self.assertEqual(api_data["parent_path"], obj.parent_path)
+        if "project" in fields:
+            self.assertEqual(
+                api_data["project"],
+                {"id": obj.project.pk, "code": obj.project.code, "name": obj.project.name} if obj.project else None,
+            )
         for name in ("create_date", "update_date"):
             if name in fields:
                 self.assertEqual(datetime.fromisoformat(api_data[name]), getattr(obj, name))

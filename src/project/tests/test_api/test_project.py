@@ -7,6 +7,7 @@ from freezegun import freeze_time
 from parameterized import parameterized
 
 from account.models import Account, Budget
+from document.models import DocumentFolder
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from project.models import Project
@@ -46,6 +47,7 @@ PROJECT_FIELDS = [
     "active",
     "account",
     "budget",
+    "document_folder",
     "create_date",
     "update_date",
 ]
@@ -208,12 +210,13 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     @parameterized.expand(
         [
             # Authenticating is 3, the count 1, the projects 1; then one per
-            # relation, the account and the budget included: their foreign key
-            # is loaded with them.
-            ([], PROJECT_FIELDS, 8),  # default means all fields
+            # relation, the account, the budget and the folder included: their
+            # foreign key is loaded with them.
+            ([], PROJECT_FIELDS, 9),  # default means all fields
             (["name"], ["id", "name"], 5),  # `id` is always returned
             (["account"], ["id", "account"], 6),
             (["budget"], ["id", "budget"], 6),
+            (["document_folder"], ["id", "document_folder"], 6),
         ]
     )
     def test_list_query_fields(self, query_fields, received_fields, query_count):
@@ -640,6 +643,9 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         if "budget" in fields:
             budget = Budget.objects.filter(project=obj).first()
             self.assertEqual(api_data["budget"], {"id": budget.pk, "name": budget.name} if budget else None)
+        if "document_folder" in fields:
+            folder = DocumentFolder.objects.filter(project=obj).first()
+            self.assertEqual(api_data["document_folder"], {"id": folder.pk, "name": folder.name} if folder else None)
         for name in ("create_date", "update_date"):
             if name in fields:
                 self.assertEqual(parse_datetime(api_data[name]), getattr(obj, name))
