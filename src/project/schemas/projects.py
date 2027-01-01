@@ -84,6 +84,7 @@ class ProjectSchema(ModelSchema):
             "active",
             "total_planned_amount",
             "total_practical_amount",
+            "expense_count",
             "create_date",
             "update_date",
         ]

@@ -6,7 +6,7 @@ from django.db.models import ProtectedError
 from django.test import TestCase
 from parameterized import parameterized
 
-from account.models import Account, Budget
+from account.models import Account, Budget, Expense
 from project.models import Project
 
 OCT_1 = datetime(2026, 10, 1, tzinfo=timezone.utc)
@@ -100,3 +100,18 @@ class TestProjectModel(TestCase):
             projects,
             {self.project.pk: (Decimal("-40.00"), Decimal("7.50")), other.pk: (None, None)},
         )
+
+    def test_expense_count(self):
+        account = Account.objects.create(code="RING", name="Quest of the Ring", project=self.project)
+        Expense.objects.bulk_create([
+            Expense(name="Lembas", account=account, amount_subtotal=Decimal("10.00")),
+            Expense(name="Rope", account=account, amount_subtotal=Decimal("5.00")),
+        ])
+        other = Project.objects.create(code="GONDOR", name="Siege of Gondor")
+
+        # One grouped read, whatever the number of projects.
+        with self.assertNumQueries(2):
+            counts = {project.pk: project.expense_count for project in Project.objects.with_computed("expense_count")}
+
+        # Zero without an account, not None.
+        self.assertEqual(counts, {self.project.pk: 2, other.pk: 0})

@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.core.validators import RegexValidator
 from django.db import models
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from core.orm.fields import ComputedField, ComputedQuerySetMixin, HtmlField, ULIDField
@@ -9,7 +9,7 @@ from project.choices import ProjectStatus
 
 # The code of a project becomes the code of its account: the same format, so
 # generating the account never fails on a code the project accepted.
-from account.models import Account, Budget
+from account.models import Account, Budget, Expense
 from account.models.account import ACCOUNT_CODE_PATTERN, amount_field
 
 
@@ -97,6 +97,15 @@ class Project(models.Model):
         prefetch_method="prefetch_total_practical_amount",
         help_text="The balance of the account of the project; null without an account.",
     )
+    # Virtual, as the totals: storing it would recompute the project on each
+    # expense written on its account. Zero rather than null without an account:
+    # a count of nothing is zero.
+    expense_count = ComputedField(
+        "Expense Count",
+        output_field=models.IntegerField(),
+        prefetch_method="prefetch_expense_count",
+        help_text="The expenses booked on the account of the project.",
+    )
 
     create_date = models.DateTimeField("Create Date", auto_now_add=True)
     update_date = models.DateTimeField("Update Date", auto_now=True)
@@ -148,3 +157,16 @@ class Project(models.Model):
         return dict(
             Account.objects.filter(project__in=[i.pk for i in instances]).values_list("project_id", "balance")
         )
+
+    @classmethod
+    def prefetch_expense_count(cls, instances):
+        # One grouped read; every project given, so none reads as None.
+        pks = [i.pk for i in instances]
+        counts = dict(
+            Expense.objects.filter(account__project__in=pks)
+            .order_by()
+            .values("account__project")
+            .annotate(n=Count("pk"))
+            .values_list("account__project", "n")
+        )
+        return {pk: counts.get(pk, 0) for pk in pks}
