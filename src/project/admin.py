@@ -11,7 +11,7 @@ from project.models import Project
 
 @admin.register(Project)
 class ProjectAdmin(admin.ModelAdmin):
-    list_display = ("code", "name", "user", "status", "date_start", "date_end", "active")
+    list_display = ("code", "name", "user", "contact", "status", "date_start", "date_end", "active")
     list_filter = ("status", "active")
     search_fields = ("code", "name")
     readonly_fields = ("code", "name", "status", "date_start", "date_end", "active")
