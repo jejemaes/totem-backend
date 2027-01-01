@@ -1,0 +1,72 @@
+from datetime import date
+
+from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
+from django.test import TestCase
+from parameterized import parameterized
+
+from account.models import Account
+from project.models import Project
+
+
+class TestProjectModel(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.project = Project.objects.create(code="RING", name="Quest of the Ring")
+
+    @parameterized.expand([("RING-2",), ("GONDOR_01",), ("A",), ("9",)])
+    def test_code_format_accepted(self, code):
+        Project.objects.create(name=f"Project {code}", code=code)
+
+    @parameterized.expand([("ring",), ("RING 2",), ("RÏNG",), ("",), ("A.B",)])
+    def test_code_format_refused(self, code):
+        # The ORM side of the rule, the format of an account code: the regex
+        # validator only guards the schemas.
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Project.objects.create(name=f"Project {code}", code=code)
+
+    @parameterized.expand([({"name": "Quest of the Ring", "code": "OTHER"},), ({"name": "Other", "code": "RING"},)])
+    def test_name_and_code_are_unique(self, values):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Project.objects.create(**values)
+
+    @parameterized.expand(
+        [
+            ("the same day", date(2026, 10, 1), date(2026, 10, 1), True),
+            ("after", date(2026, 10, 1), date(2026, 10, 2), True),
+            ("no start", None, date(2026, 10, 1), True),
+            ("no end", date(2026, 10, 1), None, True),
+            ("before", date(2026, 10, 2), date(2026, 10, 1), False),
+        ]
+    )
+    def test_dates_order(self, label, date_start, date_end, valid):
+        def create():
+            Project.objects.create(name="Siege", code="SIEGE", date_start=date_start, date_end=date_end)
+
+        if valid:
+            create()
+        else:
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                create()
+
+    def test_project_with_account_is_protected(self):
+        # Archived, never deleted: the account says so should one try.
+        Account.objects.create(code="RING", name="Quest of the Ring", project=self.project)
+
+        with self.assertRaises(ProtectedError):
+            self.project.delete()
+
+    def test_one_account_per_project(self):
+        Account.objects.create(code="RING", name="Quest of the Ring", project=self.project)
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Account.objects.create(code="RING-2", name="Quest of the Ring, again", project=self.project)
+
+    def test_queryset_update_stamps_update_date(self):
+        update_date = self.project.update_date
+
+        Project.objects.filter(pk=self.project.pk).update(note="<p>Fly</p>")
+
+        self.project.refresh_from_db()
+        self.assertGreater(self.project.update_date, update_date)

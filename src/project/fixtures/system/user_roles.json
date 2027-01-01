@@ -1,0 +1,29 @@
+[
+{
+    "model": "user.userrole",
+    "pk": "PROJECT_READER",
+    "fields": {
+        "name": "Reader",
+        "permissions": "[\"totem.project.read\"]",
+        "rules": "[\"project_manage_all\"]"
+    }
+},
+{
+    "model": "user.userrole",
+    "pk": "PROJECT_USER",
+    "fields": {
+        "name": "User",
+        "permissions": "[\"totem.project.create\", \"totem.project.read\", \"totem.project.update\"]",
+        "rules": "[\"project_manage_own\"]"
+    }
+},
+{
+    "model": "user.userrole",
+    "pk": "PROJECT_ADMINISTRATOR",
+    "fields": {
+        "name": "Administrator",
+        "permissions": "[\"totem.project.create\", \"totem.project.read\", \"totem.project.update\"]",
+        "rules": "[\"project_manage_all\"]"
+    }
+}
+]

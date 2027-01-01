@@ -8,6 +8,7 @@ from parameterized import parameterized
 from account.models import Account
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
+from project.models import Project
 from user.access_rights import get_user_scopes
 
 from .common import (
@@ -21,6 +22,8 @@ from .common import (
 
 ACCOUNT_ID4 = "01JA0000000000000000000099"  # matches no account
 
+PROJECT_PONY_ID = "01JR0000000000000000000001"
+
 ALL_ACCOUNT_IDS = [ACCOUNT_ID1, ACCOUNT_ID2, ACCOUNT_ID3]
 
 ACCOUNT_FIELDS = [
@@ -29,6 +32,7 @@ ACCOUNT_FIELDS = [
     "name",
     "description",
     "active",
+    "project",
     "total_debit",
     "total_credit",
     "balance",
@@ -45,7 +49,10 @@ ACCOUNT_DEFAULT_FIELDS = ["description", "active"]
 class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     """ No `*_access_rules` tests but the default values one, which pins that rules of
     other models change nothing: no `BaseRule` is registered for `Account`, so
-    whoever holds a scope reaches every account. Add them with the first rule. """
+    whoever holds a scope reaches every account. Add them with the first rule.
+
+    BREE is the account of the project "Prancing Pony": locked, its name, code and
+    activity written through the project only. """
 
     @classmethod
     def setUpTestData(cls):
@@ -54,6 +61,9 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         cls.role.permissions = ACCOUNT_SCOPES
         cls.role.rules = []
         cls.role.save()
+
+        cls.project_pony = Project.objects.create(id=PROJECT_PONY_ID, code="BREE", name="The Prancing Pony")
+        Account.objects.filter(pk=ACCOUNT_ID2).update(project=cls.project_pony)
 
         cls.url = "/api/v1/accounting/accounts/"
         cls.url_detail = f"{cls.url}{ACCOUNT_ID1}/"  # SHIRE, with movements
@@ -93,6 +103,8 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         [
             ({"active": True}, [ACCOUNT_ID1, ACCOUNT_ID2]),
             ({"active": False}, [ACCOUNT_ID3]),
+            ({"project": PROJECT_PONY_ID}, [ACCOUNT_ID2]),
+            ({"project": "null"}, [ACCOUNT_ID1, ACCOUNT_ID3]),
         ]
     )
     def test_list_filters(self, filters, expected_pks):
@@ -109,13 +121,18 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     @parameterized.expand(
         [
             ({"active": "not a boolean"}, "active"),
+            ({"project": "not-a-ulid"}, "project"),
         ]
     )
     def test_list_invalid_filters(self, filters, error_field):
         response = self.do_request("GET", self.url, params=filters)
 
         self.assertEqual(response.status_code, 422)
-        self.assertEqual([detail["loc"][-1] for detail in response.json()["detail"]], [error_field])
+        # The last name in `loc`: a multi-valued filter puts the index of the faulty item after it.
+        self.assertEqual(
+            [[part for part in detail["loc"] if isinstance(part, str)][-1] for detail in response.json()["detail"]],
+            [error_field],
+        )
 
     @parameterized.expand(
         [
@@ -152,7 +169,7 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     # no query of their own however many accounts are listed.
     @parameterized.expand(
         [
-            ([], ACCOUNT_FIELDS, 6),  # default means all fields
+            ([], ACCOUNT_FIELDS, 7),  # default means all fields, the project one query
             (["code"], ["id", "code"], 5),  # `id` is always returned
             (["balance"], ["id", "balance"], 5),
             (["total_debit", "total_credit", "balance"], ["id", "total_debit", "total_credit", "balance"], 5),
@@ -353,6 +370,14 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["balance"], "0.00")
 
+    def test_create_ignores_the_project(self):
+        # An account is linked to a project when the project generates it.
+        response = self.do_request("POST", self.url, data={**self.payload_create, "project": PROJECT_PONY_ID})
+
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNone(response.json()["project"])
+        self.assertIsNone(Account.objects.get(pk=response.json()["id"]).project_id)
+
     @parameterized.expand(
         [
             ([], 403),
@@ -522,6 +547,36 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
 
     @parameterized.expand(
         [
+            ("a name", {"name": "The Green Dragon"}, 422, ["name"]),
+            ("a code", {"code": "BYWATER"}, 422, ["code"]),
+            ("the activity", {"active": False}, 422, ["active"]),
+            ("all three", {"name": "The Green Dragon", "code": "BYWATER", "active": False}, 422,
+             ["code", "name", "active"]),
+            # The values it holds: a record sent back unchanged.
+            ("the same values", {"name": "The Prancing Pony", "code": "BREE", "active": True}, 200, []),
+            ("the description", {"description": "Best beer in Bree"}, 200, []),
+        ]
+    )
+    def test_update_an_account_of_a_project(self, label, body, status_code, error_fields):
+        response = self.do_request("PATCH", f"{self.url}{ACCOUNT_ID2}/", data=body)
+
+        self.assertEqual(response.status_code, status_code)
+        if error_fields:
+            self.assertCountEqual([detail["loc"][-1] for detail in response.json()["detail"]], error_fields)
+        self.assertEqual(
+            Account.objects.filter(pk=ACCOUNT_ID2).values_list("code", "name", "active").get(),
+            ("BREE", "The Prancing Pony", True),
+        )
+
+    def test_update_ignores_the_project(self):
+        # Linked when the project generates the account, never after.
+        response = self.do_request("PATCH", self.url_detail, data={"project": PROJECT_PONY_ID})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(Account.objects.get(pk=ACCOUNT_ID1).project_id)
+
+    @parameterized.expand(
+        [
             ([], 403),
             (["totem.account.update"], 200),
             (["totem.account.create", "totem.account.read", "totem.account.delete"], 403),
@@ -573,6 +628,13 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
 
         self.assertEqual(response.status_code, 422)
         self.assertTrue(Account.objects.filter(pk=ACCOUNT_ID1).exists())
+
+    def test_delete_an_account_of_a_project(self):
+        # The project is archived instead.
+        response = self.do_request("DELETE", f"{self.url}{ACCOUNT_ID2}/")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertTrue(Account.objects.filter(pk=ACCOUNT_ID2).exists())
 
     def test_delete_not_found(self):
         response = self.do_request("DELETE", f"{self.url}{ACCOUNT_ID4}/")
@@ -643,6 +705,11 @@ class AccountAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             self.assertEqual(api_data["description"], obj.description)
         if "active" in fields:
             self.assertEqual(api_data["active"], obj.active)
+        if "project" in fields:
+            self.assertEqual(
+                api_data["project"],
+                {"id": obj.project.pk, "code": obj.project.code, "name": obj.project.name} if obj.project else None,
+            )
         # Amounts travel as strings, exact to the cent: never as floats.
         for amount in ("total_debit", "total_credit", "balance"):
             if amount in fields:

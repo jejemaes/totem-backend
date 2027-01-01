@@ -1,0 +1,196 @@
+import datetime
+import uuid
+from typing import Optional
+
+from django.db.models import Q
+from ninja import Schema
+from pydantic import ConfigDict, Field
+from ulid import ULID
+
+from core.api.filters import FilterSchema, MultiValue
+from core.schemas import ModelSchema
+from user.schemas import UserDisplayNameSchema
+from account.models import Account
+from project.models import Project
+
+# ----------------------------------------------------
+# API Schemas
+# ----------------------------------------------------
+
+
+class ProjectDisplayNameSchema(ModelSchema):
+    class Meta:
+        model = Project
+        fields = ["id", "code", "name"]
+
+
+class ProjectAccountSchema(ModelSchema):
+    """What `ProjectSchema.account` serializes to: `AccountDisplayNameSchema`,
+    declared again here because `account.schemas` imports this module, for
+    `AccountSchema.project`; importing it back would be a cycle."""
+
+    class Meta:
+        model = Account
+        fields = ["id", "code", "name"]
+
+
+class ProjectSchema(ModelSchema):
+    user: Optional[UserDisplayNameSchema] = None
+    # The reverse side of `Account.project`, so declared here rather than in
+    # `Meta.fields`, which only takes the fields of the model. Rendered whoever
+    # reads the project, account scopes or not: its name is the project's
+    # anyway, and the account itself is read through its own routes, under
+    # their scopes.
+    account: Optional[ProjectAccountSchema] = None
+
+    class Meta:
+        model = Project
+        fields = [
+            "id",
+            "code",
+            "name",
+            "user",
+            "date_start",
+            "date_end",
+            "note",
+            "active",
+            "create_date",
+            "update_date",
+        ]
+        optional_fields = "__all__"
+
+
+class ProjectCreateSchema(ModelSchema):
+    class Meta:
+        model = Project
+        fields = ["code", "name", "user", "date_start", "date_end", "note"]
+        optional_fields = ["user", "date_start", "date_end", "note"]
+
+
+class ProjectGenerateSchema(ProjectCreateSchema):
+    """The body of `POST /project/projects/generate/`: a project, and what it
+    generates along, chosen once and for good.
+
+    An unknown key is refused rather than ignored, as the other bodies do: an
+    option not implemented yet (`option_document`) would otherwise answer 201
+    for a project that generated nothing of it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    option_account: bool = Field(
+        False,
+        title="Account",
+        description="Generate an account tracking the revenues and expenses of the project.",
+    )
+
+
+class ProjectUpdateSchema(ModelSchema):
+    class Meta:
+        model = Project
+        fields = ["code", "name", "user", "date_start", "date_end", "note"]
+        optional_fields = "__all__"
+
+
+# No `active` in the create and update schemas: a project starts active, and is
+# archived or restored through `toggle-archive` only, which carries it to what
+# the project generated. No `option_*` in the update schema: the options are
+# chosen once, when the project is generated.
+
+# ----------------------------------------------------
+# Filters Schemas
+# ----------------------------------------------------
+
+
+class ProjectFilterSchema(FilterSchema):
+    id: MultiValue(ULID, allow_null=False) = Field(
+        None,
+        q="id",
+        title="ID",
+        description="Comma-separated identifiers of the projects.",
+    )
+    name: Optional[str] = Field(
+        None,
+        q="name__icontains",
+        title="Name",
+        description="Search term in the name.",
+    )
+    code: Optional[str] = Field(
+        None,
+        q="code__icontains",
+        title="Code",
+        description="Search term in the code.",
+    )
+    # Typed after the column, see `BudgetFilterSchema.user`.
+    user: MultiValue(uuid.UUID) = Field(
+        None,
+        q="user__id",
+        title="Responsible",
+        description="Comma-separated identifiers of the users in charge, `null` for "
+        "the projects with none.",
+    )
+    active: Optional[bool] = Field(
+        None,
+        title="Active",
+        description="Only the active, or only the archived projects.",
+    )
+    date_start_from: Optional[datetime.date] = Field(
+        None,
+        q="date_start__gte",
+        title="Start Date From",
+        description="Projects starting on or after this date.",
+    )
+    date_start_to: Optional[datetime.date] = Field(
+        None,
+        q="date_start__lte",
+        title="Start Date To",
+        description="Projects starting on or before this date.",
+    )
+    date_end_from: Optional[datetime.date] = Field(
+        None,
+        q="date_end__gte",
+        title="End Date From",
+        description="Projects ending on or after this date.",
+    )
+    date_end_to: Optional[datetime.date] = Field(
+        None,
+        q="date_end__lte",
+        title="End Date To",
+        description="Projects ending on or before this date.",
+    )
+    has_account: Optional[bool] = Field(
+        None,
+        title="Has Account",
+        description="Only the projects that generated an account, or only the others.",
+    )
+    search: Optional[str] = Field(
+        None,
+        q=["code__icontains", "name__icontains"],
+        title="Search Term",
+        description="Search term in the code or the name.",
+    )
+
+    def filter_has_account(self, value):
+        if value is None:
+            return Q()
+        return Q(account__isnull=not value)
+
+
+# ----------------------------------------------------
+# Action Schemas
+# ----------------------------------------------------
+
+
+class ProjectToggleArchiveSchema(Schema):
+    """The body of `POST /project/projects/toggle-archive/`: the projects
+    `filters` selects, archived or restored, along with what they generated.
+
+    `filters` is the filter schema of the list, as for `DocumentMoveSchema`.
+    """
+
+    filters: ProjectFilterSchema
+    is_active: bool = Field(
+        ...,
+        title="Active",
+        description="`false` to archive the projects, `true` to restore them.",
+    )

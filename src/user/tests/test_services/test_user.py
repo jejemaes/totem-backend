@@ -441,12 +441,12 @@ class UserServiceTest(UserServiceCommonMixin, ServiceTestCaseMixin, TestCase):
     @parameterized.expand(
         [
             # Each table pointing at the user costs a query: the role relations,
-            # the refresh tokens (cascade), `Budget.user`, `Document.user` and
-            # `Page.user` (set null). This count moves with every new relation to
-            # the user, which is what it is meant to tell.
-            ("a user without role", {"id": USER_SAM_ID}, 14, 1, [USER_FRODON_ID, USER_GOLLUM_ID]),
-            ("a user with a role", {"id": USER_GOLLUM_ID}, 14, 1, [USER_FRODON_ID, USER_SAM_ID]),
-            ("several users", {"user_type": "INTERNAL"}, 14, 2, [USER_GOLLUM_ID]),
+            # the refresh tokens (cascade), `Budget.user`, `Document.user`,
+            # `Page.user` and `Project.user` (set null). This count moves with
+            # every new relation to the user, which is what it is meant to tell.
+            ("a user without role", {"id": USER_SAM_ID}, 15, 1, [USER_FRODON_ID, USER_GOLLUM_ID]),
+            ("a user with a role", {"id": USER_GOLLUM_ID}, 15, 1, [USER_FRODON_ID, USER_SAM_ID]),
+            ("several users", {"user_type": "INTERNAL"}, 15, 2, [USER_GOLLUM_ID]),
             ("nothing matches", {"username": "sauron@mordor.com"}, 5, 0, ALL_USER_IDS),
         ]
     )
