@@ -40,6 +40,16 @@ class TestQuerysetFetchFields(TestCase):
 
         self.assertEqual(queryset.query.deferred_loading, ({"id", "order"}, False))
 
+    def test_reverse_relation_loads_its_foreign_key(self):
+        """The reverse side of a relation (`Order.lines`): django matches each
+        prefetched line to its order through `Line.order`, which no sub-field
+        names. Deferred, it was loaded by one query per line."""
+        queryset = queryset_fetch_fields(Order.objects.all(), ["id", "lines__id"])
+
+        with self.assertNumQueries(2):
+            counts = [len(order.lines.all()) for order in queryset]
+        self.assertEqual(counts, [1, 1, 1])
+
     def test_nested_relation_is_prefetched(self):
         """A relation of a relation: one prefetch per level, nested in the one
         above. The nested `Prefetch` used to be read as a dict, so any schema
