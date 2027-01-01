@@ -6,6 +6,7 @@ from ulid import ULID
 from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from account.models import Account
+from project.schemas import ProjectDisplayNameSchema
 
 # ----------------------------------------------------
 # API Schemas
@@ -19,6 +20,8 @@ class AccountDisplayNameSchema(ModelSchema):
 
 
 class AccountSchema(ModelSchema):
+    project: Optional[ProjectDisplayNameSchema] = None
+
     class Meta:
         model = Account
         fields = [
@@ -27,6 +30,7 @@ class AccountSchema(ModelSchema):
             "name",
             "description",
             "active",
+            "project",
             "total_debit",
             "total_credit",
             "balance",
@@ -52,7 +56,8 @@ class AccountUpdateSchema(ModelSchema):
 
 
 # The totals and the count are in no request schema: derived from the movements,
-# and refused there by `core.api.validation` anyway.
+# and refused there by `core.api.validation` anyway. Nor is `project`: an account
+# is linked to its project when the project generates it, and never after.
 
 # ----------------------------------------------------
 # Filters Schemas
@@ -70,6 +75,13 @@ class AccountFilterSchema(FilterSchema):
         None,
         title="Active",
         description="Only the active, or only the inactive accounts.",
+    )
+    project: MultiValue(ULID) = Field(
+        None,
+        q="project__id",
+        title="Project",
+        description="Comma-separated identifiers of the projects, `null` for the "
+        "accounts of no project.",
     )
     search: Optional[str] = Field(
         None,

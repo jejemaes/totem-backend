@@ -39,6 +39,19 @@ class Account(models.Model):
     )
     description = models.TextField("Description", null=True, blank=True)
     active = models.BooleanField("Active", default=True)
+    # On the account rather than on the project: it is what tells the account is
+    # locked, its name, code and activity written through its project only (see
+    # `AccountService`). A one-to-one: a project generates one account at most.
+    project = models.OneToOneField(
+        "project.Project",
+        verbose_name="Project",
+        related_name="account",
+        null=True,
+        blank=True,
+        # A project is archived, never deleted; PROTECT says so should one try.
+        on_delete=models.PROTECT,
+        help_text="The project that generated the account, and owns its name, code and activity.",
+    )
 
     # Stored rather than virtual: read with the row, so listing accounts costs no
     # extra query, and they can be ordered by. Kept in sync by the service layer on
