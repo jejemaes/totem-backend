@@ -3,7 +3,7 @@ from django.core.exceptions import PermissionDenied
 from django.test import TestCase
 from parameterized import parameterized
 
-from account.models import Account
+from account.models import Account, Budget
 from core.services.exceptions import ServiceValidationMultiError
 from core.testing import ServiceTestCaseMixin
 from project.models import Project
@@ -110,3 +110,43 @@ class ProjectGenerateServiceTest(ProjectServiceCommonMixin, ServiceTestCaseMixin
 
         self.assertEqual(Project.objects.filter(code="ROHAN").exists(), generated)
         self.assertEqual(Account.objects.filter(code="ROHAN").exists(), generated)
+
+    # ------------------------------------------
+    # Budget
+    # ------------------------------------------
+
+    def test_generate_with_a_budget(self):
+        project = async_to_sync(self.service.generate)(
+            ProjectGenerateSchema(**self.payload, user=USER_GOLLUM_ID, option_account=True, option_budget=True)
+        )
+
+        account = Account.objects.get(project=project)
+        budget = Budget.objects.get(project=project)
+        # On the account generated along, in charge of the responsible of the project.
+        self.assertEqual(
+            (budget.name, str(budget.user_id), budget.account_id, budget.active),
+            ("Ride of the Rohirrim", USER_GOLLUM_ID, account.pk, True),
+        )
+        # Stored totals refreshed: zero, never null.
+        self.assertEqual((budget.total_planned_amount, budget.total_practical_amount), (0, 0))
+
+    def test_generate_a_budget_needs_an_account(self):
+        with self.assertNumQueries(0):
+            with self.assertRaises(ServiceValidationMultiError) as ctx:
+                async_to_sync(self.service.generate)(
+                    ProjectGenerateSchema(**self.payload, option_account=False, option_budget=True)
+                )
+
+        self.assertIn("option_budget", ctx.exception.dict()[0])
+        self.assertEqual(Project.objects.count(), INITIAL_PROJECT_COUNT)
+        self.assertFalse(Budget.objects.exists())
+
+    def test_generate_a_budget_rolls_back_with_the_account(self):
+        # The account refused: no project, no budget.
+        with self.assertRaises(ServiceValidationMultiError):
+            async_to_sync(self.service.generate)(
+                ProjectGenerateSchema(**{**self.payload, "code": "SHIRE"}, option_account=True, option_budget=True)
+            )
+
+        self.assertEqual(Project.objects.count(), INITIAL_PROJECT_COUNT)
+        self.assertFalse(Budget.objects.exists())

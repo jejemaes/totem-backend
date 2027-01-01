@@ -5,7 +5,7 @@ from ninja import FilterSchema
 
 from core.services import CreateMixin, ReadMixin, ServiceBase, UpdateMixin
 from core.services.exceptions import ServiceValidationError, ServiceValidationMultiError
-from account.services import AccountService
+from account.services import AccountService, BudgetService
 from project.choices import PROJECT_STATUS_TRANSITIONS, ProjectStatus
 from project.models import Project
 from project.schemas import ProjectCreateSchema, ProjectGenerateSchema, ProjectUpdateSchema
@@ -20,15 +20,17 @@ class ProjectService(
     UpdateMixin[ProjectUpdateSchema],
     ServiceBase[Project],
 ):
-    """A project and what it generates: for now its account.
+    """A project and what it generates: for now its account, and the budget of
+    that account -- which needs the account, so is generated with it only.
 
     `create` makes a bare project, for the other services, the admin and the
     tests; the API exposes `generate` only, which also makes what the options of
     the project ask for, in the same transaction. The options are chosen once:
     nothing is generated, linked or unlinked afterwards.
 
-    What a project generated follows it: a new name or code, and the archiving,
-    are carried to it in the transaction of the write (`_update_postprocess`).
+    What a project generated follows it: a new name or code, a new responsible
+    for the budget, and the archiving, are carried to it in the transaction of
+    the write (`_update_postprocess`).
     Its service locks those fields, so the project is their only writer.
 
     No `DeleteMixin`: a project is archived, never deleted (`toggle_archive`).
@@ -74,14 +76,25 @@ class ProjectService(
                 f"{type(self).__name__}.generate expects a ProjectGenerateSchema instance, "
                 f"got {type(data).__name__}."
             )
-        service = self.with_context(**{GENERATE_OPTIONS: {"account": data.option_account}})
+        # Here rather than on the schema: a caller building the schema in python
+        # meets the same rule. Keyed as `to_internal_values` keys a creation.
+        if data.option_budget and not data.option_account:
+            raise ServiceValidationMultiError(
+                {0: ServiceValidationError("A budget is generated along with an account only.", key="option_budget")},
+                code="invalid_data",
+            )
+        service = self.with_context(
+            **{GENERATE_OPTIONS: {"account": data.option_account, "budget": data.option_budget}}
+        )
         [project] = await service.create([data])
         return project
 
     def _create_postprocess(self, instances):
         options = self.context.get(GENERATE_OPTIONS) or {}
         if options.get("account"):
-            self.env.get(AccountService)._create_for_projects(instances)
+            accounts = self.env.get(AccountService)._create_for_projects(instances)
+            if options.get("budget"):
+                self.env.get(BudgetService)._create_for_projects(instances, accounts)
         return instances
 
     # Update
@@ -109,9 +122,9 @@ class ProjectService(
         return {field: Case(When(~Q(status=status), then=Value(timezone.now())), default=F(field))}
 
     def _update_postprocess(self, queryset, update_values):
-        self.env.get(AccountService)._sync_from_projects(
-            list(queryset.values_list("pk", flat=True)), update_values
-        )
+        pks = list(queryset.values_list("pk", flat=True))
+        self.env.get(AccountService)._sync_from_projects(pks, update_values)
+        self.env.get(BudgetService)._sync_from_projects(pks, update_values)
 
     # Archive
 

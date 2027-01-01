@@ -2,7 +2,7 @@ from django.test import TestCase
 from freezegun import freeze_time
 from parameterized import parameterized
 
-from account.models import Account
+from account.models import Account, Budget
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from project.models import Project
@@ -63,6 +63,10 @@ class ProjectActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ("complete", {}, 201, None),
             ("no option", {"option_account": None}, 422, "option_account"),
             ("without account", {"option_account": False}, 201, None),
+            ("with a budget", {"option_budget": True}, 201, None),
+            ("no budget option", {"option_budget": None}, 422, "option_budget"),
+            # A budget is on an account: generated along with one only.
+            ("a budget without account", {"option_account": False, "option_budget": True}, 422, "option_budget"),
             ("no name", {"name": None}, 422, "name"),
             ("no code", {"code": None}, 422, "code"),
             ("a lower case code", {"code": "rohan"}, 422, "code"),
@@ -123,11 +127,40 @@ class ProjectActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(data["user"], {"id": USER_ID2, "login": "gollum@precious.com"})
         self.assertEqual(data["account"], {"id": account.pk, "code": "ROHAN", "name": "Ride of the Rohirrim"})
 
+    def test_generate_response_with_a_budget(self):
+        response = self.do_request("POST", self.url_generate, data={**self.payload_generate, "option_budget": True})
+        data = response.json()
+
+        self.assertEqual(response.status_code, 201)
+        budget = Budget.objects.get(project_id=data["id"])
+        self.assertEqual(data["budget"], {"id": budget.pk, "name": "Ride of the Rohirrim"})
+        # On the account generated along, in charge of the responsible of the project.
+        self.assertEqual(
+            (budget.account_id, str(budget.user_id), budget.active), (data["account"]["id"], USER_ID2, True)
+        )
+
+    @parameterized.expand(
+        [
+            # Generating the budget needs no budget scope either.
+            (["totem.project.create"], 201),
+            (["totem.budget.create"], 403),
+        ]
+    )
+    def test_generate_with_a_budget_user_access_rights(self, permissions, status_code):
+        self.role.permissions = permissions
+        self.role.save()
+
+        response = self.do_request("POST", self.url_generate, data={**self.payload_generate, "option_budget": True})
+
+        self.assertEqual(response.status_code, status_code)
+        self.assertEqual(Budget.objects.filter(name="Ride of the Rohirrim").exists(), status_code == 201)
+
     def test_generate_response_without_account(self):
         response = self.do_request("POST", self.url_generate, data={**self.payload_generate, "option_account": False})
 
         self.assertEqual(response.status_code, 201)
         self.assertIsNone(response.json()["account"])
+        self.assertIsNone(response.json()["budget"])
         self.assertEqual(Account.objects.count(), INITIAL_ACCOUNT_COUNT)
 
     def test_generate_defaults(self):

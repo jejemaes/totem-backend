@@ -6,7 +6,7 @@ from django.utils.dateparse import parse_datetime
 from freezegun import freeze_time
 from parameterized import parameterized
 
-from account.models import Account
+from account.models import Account, Budget
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from project.models import Project
@@ -45,6 +45,7 @@ PROJECT_FIELDS = [
     "note",
     "active",
     "account",
+    "budget",
     "create_date",
     "update_date",
 ]
@@ -140,8 +141,26 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
 
     @parameterized.expand(
         [
+            ({"has_budget": True}, [PROJECT_ID1]),
+            ({"has_budget": False}, [PROJECT_ID2, PROJECT_ID3]),
+        ]
+    )
+    def test_list_filters_has_budget(self, filters, expected_pks):
+        # Given here rather than in the data, where it would move every query count.
+        Budget.objects.create(
+            name="Quest of the Ring", account=Account.objects.get(pk=ACCOUNT_RING_ID), project=self.project_ring
+        )
+
+        response = self.do_request("GET", self.url, params=filters)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({item["id"] for item in response.json()["results"]}, set(expected_pks))
+
+    @parameterized.expand(
+        [
             ({"active": "not a boolean"}, "active"),
             ({"has_account": "not a boolean"}, "has_account"),
+            ({"has_budget": "not a boolean"}, "has_budget"),
             ({"user": "frodon"}, "user"),
             ({"id": "not-a-ulid"}, "id"),
             ({"date_start_from": "the third age"}, "date_start_from"),
@@ -189,10 +208,12 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     @parameterized.expand(
         [
             # Authenticating is 3, the count 1, the projects 1; then one per
-            # relation, the account included: its foreign key is loaded with it.
-            ([], PROJECT_FIELDS, 7),  # default means all fields
+            # relation, the account and the budget included: their foreign key
+            # is loaded with them.
+            ([], PROJECT_FIELDS, 8),  # default means all fields
             (["name"], ["id", "name"], 5),  # `id` is always returned
             (["account"], ["id", "account"], 6),
+            (["budget"], ["id", "budget"], 6),
         ]
     )
     def test_list_query_fields(self, query_fields, received_fields, query_count):
@@ -616,6 +637,9 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
                 api_data["account"],
                 {"id": account.pk, "code": account.code, "name": account.name} if account else None,
             )
+        if "budget" in fields:
+            budget = Budget.objects.filter(project=obj).first()
+            self.assertEqual(api_data["budget"], {"id": budget.pk, "name": budget.name} if budget else None)
         for name in ("create_date", "update_date"):
             if name in fields:
                 self.assertEqual(parse_datetime(api_data[name]), getattr(obj, name))

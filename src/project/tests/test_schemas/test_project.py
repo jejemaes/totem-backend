@@ -28,7 +28,7 @@ class ProjectSchemaTest(SimpleTestCase):
         self.assertEqual([error["loc"][0] for error in ctx.exception.errors()], [field])
 
     @parameterized.expand(
-        [("active",), ("status",), ("date_start",), ("date_end",), ("option_document",), ("option_budget",), ("option_task",)]
+        [("active",), ("status",), ("date_start",), ("date_end",), ("option_document",), ("option_task",)]
     )
     def test_generate_schema_refuses_an_unknown_key(self, name):
         # What the server owns, or an option not implemented yet: refused, not ignored.

@@ -10,7 +10,7 @@ from ulid import ULID
 from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from user.schemas import UserDisplayNameSchema
-from account.models import Account
+from account.models import Account, Budget
 from project.models import Project
 
 # ----------------------------------------------------
@@ -34,6 +34,15 @@ class ProjectAccountSchema(ModelSchema):
         fields = ["id", "code", "name"]
 
 
+class ProjectBudgetSchema(ModelSchema):
+    """What `ProjectSchema.budget` serializes to: `BudgetDisplayNameSchema`,
+    declared again here for the reason `ProjectAccountSchema` is."""
+
+    class Meta:
+        model = Budget
+        fields = ["id", "name"]
+
+
 class ProjectSchema(ModelSchema):
     user: Optional[UserDisplayNameSchema] = None
     # The reverse side of `Account.project`, so declared here rather than in
@@ -42,6 +51,8 @@ class ProjectSchema(ModelSchema):
     # anyway, and the account itself is read through its own routes, under
     # their scopes.
     account: Optional[ProjectAccountSchema] = None
+    # The reverse side of `Budget.project`, rendered as the account is.
+    budget: Optional[ProjectBudgetSchema] = None
 
     class Meta:
         model = Project
@@ -83,6 +94,12 @@ class ProjectGenerateSchema(ProjectCreateSchema):
         False,
         title="Account",
         description="Generate an account tracking the revenues and expenses of the project.",
+    )
+    option_budget: bool = Field(
+        False,
+        title="Budget",
+        description="Generate a budget planning the revenues and expenses of the project, "
+        "on its account: needs `option_account`.",
     )
 
 
@@ -172,6 +189,11 @@ class ProjectFilterSchema(FilterSchema):
         title="Has Account",
         description="Only the projects that generated an account, or only the others.",
     )
+    has_budget: Optional[bool] = Field(
+        None,
+        title="Has Budget",
+        description="Only the projects that generated a budget, or only the others.",
+    )
     search: Optional[str] = Field(
         None,
         q=["code__icontains", "name__icontains"],
@@ -183,6 +205,11 @@ class ProjectFilterSchema(FilterSchema):
         if value is None:
             return Q()
         return Q(account__isnull=not value)
+
+    def filter_has_budget(self, value):
+        if value is None:
+            return Q()
+        return Q(budget__isnull=not value)
 
 
 # ----------------------------------------------------

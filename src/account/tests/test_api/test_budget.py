@@ -8,6 +8,7 @@ from freezegun import freeze_time
 from parameterized import parameterized
 
 from account.models import Budget
+from project.models import Project
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
 from user.access_rights import get_user_scopes
@@ -27,6 +28,8 @@ from .common import (
 
 BUDGET_ID3 = "01JB0000000000000000000099"  # matches no budget
 
+PROJECT_PONY_ID = "01JR0000000000000000000001"
+
 ALL_BUDGET_IDS = [BUDGET_ID1, BUDGET_ID2]
 
 BUDGET_FIELDS = [
@@ -36,6 +39,7 @@ BUDGET_FIELDS = [
     "account",
     "active",
     "note",
+    "project",
     "total_planned_amount",
     "total_practical_amount",
     "uncategorized_movement_count",
@@ -117,6 +121,23 @@ class BudgetAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
 
     @parameterized.expand(
         [
+            ({"project": PROJECT_PONY_ID}, [BUDGET_ID2]),
+            ({"project": "null"}, [BUDGET_ID1]),
+        ]
+    )
+    def test_list_filters_project(self, filters, expected_pks):
+        # Linked here rather than in the data: other tests rename and delete it.
+        Budget.objects.filter(pk=BUDGET_ID2).update(
+            project=Project.objects.create(id=PROJECT_PONY_ID, code="BREE", name="Prancing Pony 2026")
+        )
+
+        response = self.do_request("GET", self.url, params=filters)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({item["id"] for item in response.json()["results"]}, set(expected_pks))
+
+    @parameterized.expand(
+        [
             ({"active": "not a boolean"}, 422, "active"),
             # The ids are refused by the schema, not left to fail in the database.
             ({"user": "frodon"}, 422, "user"),
@@ -161,7 +182,9 @@ class BudgetAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     # The query counts include the one minting the token reads the roles with.
     @parameterized.expand(
         [
-            ([], BUDGET_FIELDS, 10),  # default means all fields
+            # Default means all fields. No budget has a project here, so its
+            # prefetch has no key to read: no query.
+            ([], BUDGET_FIELDS, 10),
             (["name"], ["id", "name"], 5),  # `id` is always returned
             (
                 ["total_planned_amount", "total_practical_amount"],
@@ -638,6 +661,39 @@ class BudgetAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assert_api_format(response.json(), Budget.objects.get(id=BUDGET_ID1))
         self.assertEqual(Budget.objects.get(id=BUDGET_ID1).name, "Bag End 2026 (revised)")
 
+    @parameterized.expand(
+        [
+            ("a name", {"name": "Bag End 2027"}, 422, ["name"]),
+            ("a user", {"user": USER_ID2}, 422, ["user"]),
+            ("no user", {"user": None}, 422, ["user"]),
+            ("the activity", {"active": False}, 422, ["active"]),
+            # The values it holds: a record sent back unchanged.
+            ("the same values", {"name": "Bag End 2026", "user": USER_ID1, "active": True}, 200, []),
+            ("the note", {"note": "<p>Second breakfast, twice</p>"}, 200, []),
+        ]
+    )
+    def test_update_a_budget_of_a_project(self, label, body, status_code, error_fields):
+        Budget.objects.filter(pk=BUDGET_ID1).update(
+            project=Project.objects.create(id=PROJECT_PONY_ID, code="BAGEND", name="Bag End 2026")
+        )
+
+        response = self.do_request("PATCH", self.url_detail, data=body)
+
+        self.assertEqual(response.status_code, status_code)
+        if error_fields:
+            self.assertCountEqual([detail["loc"][-1] for detail in response.json()["detail"]], error_fields)
+        budget = Budget.objects.get(pk=BUDGET_ID1)
+        self.assertEqual((budget.name, str(budget.user_id), budget.active), ("Bag End 2026", USER_ID1, True))
+
+    def test_update_ignores_the_project(self):
+        # Linked when the project generates the budget, never after.
+        Project.objects.create(id=PROJECT_PONY_ID, code="BAGEND", name="Bag End 2026")
+
+        response = self.do_request("PATCH", self.url_detail, data={"project": PROJECT_PONY_ID})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(Budget.objects.get(pk=BUDGET_ID1).project_id)
+
     def test_update_ignores_the_account(self):
         # A budget stays on the account it was created on.
         response = self.do_request("PATCH", self.url_detail, data={"account": ACCOUNT_ID2})
@@ -727,6 +783,17 @@ class BudgetAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(response.status_code, 204)
         self.assertEqual(response.content, b"")
         self.assertFalse(Budget.objects.filter(pk=BUDGET_ID1).exists())
+
+    def test_delete_a_budget_of_a_project(self):
+        # The project is archived instead.
+        Budget.objects.filter(pk=BUDGET_ID1).update(
+            project=Project.objects.create(id=PROJECT_PONY_ID, code="BAGEND", name="Bag End 2026")
+        )
+
+        response = self.do_request("DELETE", self.url_detail)
+
+        self.assertEqual(response.status_code, 422)
+        self.assertTrue(Budget.objects.filter(pk=BUDGET_ID1).exists())
 
     def test_delete_not_found(self):
         response = self.do_request("DELETE", f"{self.url}{BUDGET_ID3}/")
@@ -836,6 +903,11 @@ class BudgetAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             self.assertEqual(
                 api_data["account"],
                 {"id": obj.account.pk, "code": obj.account.code, "name": obj.account.name},
+            )
+        if "project" in fields:
+            self.assertEqual(
+                api_data["project"],
+                {"id": obj.project.pk, "code": obj.project.code, "name": obj.project.name} if obj.project else None,
             )
         for amount in ("total_planned_amount", "total_practical_amount"):
             if amount in fields:
