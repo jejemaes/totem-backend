@@ -3,6 +3,7 @@ from freezegun import freeze_time
 from parameterized import parameterized
 
 from account.models import Account, Budget
+from contact.models import Contact
 from document.models import DocumentFolder
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
@@ -21,6 +22,8 @@ from .common import (
     PROJECT_SCOPES,
     CommonTestMixin,
 )
+
+CONTACT_ELROND_ID = "01JK0000000000000000000001"
 
 # The three projects and three accounts of `CommonTestMixin`.
 INITIAL_PROJECT_COUNT = 3
@@ -80,6 +83,7 @@ class ProjectActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             # Not taken without an account to generate.
             ("the code of an account, no account", {"code": "SHIRE", "option_account": False}, 201, None),
             ("a malformed user", {"user": "frodon"}, 422, "user"),
+            ("an unknown contact", {"contact": "01JK0000000000000000000099"}, 422, "contact"),
             ("no user", {"user": None}, 201, None),
             ("a script in the note", {"note": "<script>alert('Sauron')</script>"}, 422, "note"),
             # Neither what the server owns -- the activity, the status and the
@@ -210,6 +214,21 @@ class ProjectActionsAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(data["user"]["id"], USER_ID1)
         self.assertIsNone(data["account"])
         self.assertEqual((data["date_start"], data["date_end"], data["note"]), (None, None, None))
+        # Nothing generated, nothing to total: null, not zero.
+        self.assertEqual((data["contact"], data["total_planned_amount"], data["total_practical_amount"]), (None, None, None))
+
+    def test_generate_response_with_a_contact_and_totals(self):
+        Contact.objects.create(id=CONTACT_ELROND_ID, first_name="Elrond", last_name="Half-elven")
+
+        response = self.do_request(
+            "POST", self.url_generate, data={**self.payload_generate, "contact": CONTACT_ELROND_ID, "option_budget": True}
+        )
+        data = response.json()
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(data["contact"], {"id": CONTACT_ELROND_ID, "display_name": "Elrond Half-elven", "is_company": False})
+        # A fresh account and budget: zero, not null.
+        self.assertEqual((data["total_planned_amount"], data["total_practical_amount"]), ("0.00", "0.00"))
 
     @parameterized.expand(
         [

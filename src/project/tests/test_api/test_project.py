@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from django.db.models import F
 from django.test import TestCase
@@ -7,6 +8,7 @@ from freezegun import freeze_time
 from parameterized import parameterized
 
 from account.models import Account, Budget
+from contact.models import Contact
 from document.models import DocumentFolder
 from authentication.testing import mint_access_token
 from core.testing import APITestCaseMixin
@@ -27,6 +29,8 @@ from .common import (
 
 PROJECT_ID4 = "01JR0000000000000000000099"  # matches no project
 
+CONTACT_ELROND_ID = "01JK0000000000000000000001"
+
 # The moment frozen for the whole class, which a move of status stamps.
 NOW = datetime(2026, 10, 15, 11, 12, 13, tzinfo=timezone.utc)
 RING_START = datetime(2026, 9, 23, 8, 0, tzinfo=timezone.utc)
@@ -40,11 +44,14 @@ PROJECT_FIELDS = [
     "code",
     "name",
     "user",
+    "contact",
     "status",
     "date_start",
     "date_end",
     "note",
     "active",
+    "total_planned_amount",
+    "total_practical_amount",
     "account",
     "budget",
     "document_folder",
@@ -160,6 +167,23 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
 
     @parameterized.expand(
         [
+            ({"contact": CONTACT_ELROND_ID}, [PROJECT_ID1]),
+            ({"contact": "null"}, [PROJECT_ID2, PROJECT_ID3]),
+        ]
+    )
+    def test_list_filters_contact(self, filters, expected_pks):
+        # Given here rather than in the data, where it would move every query count.
+        Project.objects.filter(pk=PROJECT_ID1).update(
+            contact=Contact.objects.create(id=CONTACT_ELROND_ID, first_name="Elrond", last_name="Half-elven")
+        )
+
+        response = self.do_request("GET", self.url, params=filters)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({item["id"] for item in response.json()["results"]}, set(expected_pks))
+
+    @parameterized.expand(
+        [
             ({"active": "not a boolean"}, "active"),
             ({"has_account": "not a boolean"}, "has_account"),
             ({"has_budget": "not a boolean"}, "has_budget"),
@@ -211,8 +235,12 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         [
             # Authenticating is 3, the count 1, the projects 1; then one per
             # relation, the account, the budget and the folder included: their
-            # foreign key is loaded with them.
-            ([], PROJECT_FIELDS, 9),  # default means all fields
+            # foreign key is loaded with them; and one per total, a virtual field.
+            # No project has a contact here: its prefetch has no key to read.
+            ([], PROJECT_FIELDS, 11),  # default means all fields
+            (["contact"], ["id", "contact"], 5),
+            (["total_planned_amount", "total_practical_amount"],
+             ["id", "total_planned_amount", "total_practical_amount"], 7),
             (["name"], ["id", "name"], 5),  # `id` is always returned
             (["account"], ["id", "account"], 6),
             (["budget"], ["id", "budget"], 6),
@@ -318,6 +346,30 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
     # ------------------------------------------
     # Retrieve Operation
     # ------------------------------------------
+
+    @parameterized.expand(
+        [
+            # The Ring has an account, and here a budget: both totals read.
+            ("an account and a budget", PROJECT_ID1, "-250.00", "120.50"),
+            # Gondor has neither: both null, not zero.
+            ("neither", PROJECT_ID2, None, None),
+            # Moria has an account only.
+            ("an account only", PROJECT_ID3, None, "0.00"),
+        ]
+    )
+    def test_retrieve_response_totals(self, label, pk, planned, practical):
+        Account.objects.filter(pk=ACCOUNT_RING_ID).update(total_credit=Decimal("200.50"), total_debit=Decimal("-80.00"))
+        Budget.objects.create(
+            name="Quest of the Ring", account=self.account_ring, project=self.project_ring,
+        )
+        Budget.objects.filter(project=self.project_ring).update(total_planned_amount=Decimal("-250.00"))
+
+        response = self.do_request("GET", f"{self.url}{pk}/")
+        data = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((data["total_planned_amount"], data["total_practical_amount"]), (planned, practical))
+        self.assert_api_format(data, Project.objects.get(pk=pk))
 
     def test_retrieve_response(self):
         response = self.do_request("GET", self.url_detail)
@@ -440,6 +492,8 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ({"name": "Bag End"}, 422, "__all__"),
             ({"user": None}, 200, None),
             ({"user": "frodon"}, 422, "user"),
+            ({"contact": None}, 200, None),
+            ({"contact": "01JK0000000000000000000099"}, 422, "contact"),  # unknown
             ({"status": None}, 422, "status"),
             ({"status": "paused"}, 422, "status"),
             ({"note": "<script>alert('Sauron')</script>"}, 422, "note"),
@@ -474,6 +528,15 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             Account.objects.filter(pk=ACCOUNT_RING_ID).values_list("code", "name", "active").get(),
             ("RING-2", "Return of the King", True),
         )
+
+    def test_update_the_contact(self):
+        Contact.objects.create(id=CONTACT_ELROND_ID, first_name="Elrond", last_name="Half-elven")
+
+        response = self.do_request("PATCH", self.url_detail, data={"contact": CONTACT_ELROND_ID})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["contact"]["id"], CONTACT_ELROND_ID)
+        self.assertEqual(Project.objects.get(pk=PROJECT_ID1).contact_id, CONTACT_ELROND_ID)
 
     def test_update_an_archived_project(self):
         # Still written; its account stays inactive.
@@ -634,6 +697,19 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             self.assertEqual(
                 api_data["user"], {"id": str(obj.user.pk), "login": obj.user.username} if obj.user else None
             )
+        if "contact" in fields:
+            self.assertEqual(
+                api_data["contact"],
+                {"id": obj.contact.pk, "display_name": obj.contact.display_name, "is_company": obj.contact.is_company}
+                if obj.contact else None,
+            )
+        totals = [name for name in ("total_planned_amount", "total_practical_amount") if name in fields]
+        if totals:
+            computed = Project.objects.with_computed(*totals).get(pk=obj.pk)
+            for name in totals:
+                # Amounts travel as strings, exact to the cent; null without what they read.
+                value = getattr(computed, name)
+                self.assertEqual(Decimal(api_data[name]) if api_data[name] is not None else None, value)
         if "account" in fields:
             account = Account.objects.filter(project=obj).first()
             self.assertEqual(

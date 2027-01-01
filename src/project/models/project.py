@@ -4,15 +4,16 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
-from core.orm.fields import HtmlField, ULIDField
+from core.orm.fields import ComputedField, ComputedQuerySetMixin, HtmlField, ULIDField
 from project.choices import ProjectStatus
 
 # The code of a project becomes the code of its account: the same format, so
 # generating the account never fails on a code the project accepted.
-from account.models.account import ACCOUNT_CODE_PATTERN
+from account.models import Account, Budget
+from account.models.account import ACCOUNT_CODE_PATTERN, amount_field
 
 
-class ProjectQuerySet(models.QuerySet):
+class ProjectQuerySet(ComputedQuerySetMixin, models.QuerySet):
 
     def update(self, **kwargs):
         # See `AccountQuerySet.update`.
@@ -49,6 +50,16 @@ class Project(models.Model):
         on_delete=models.SET_NULL,
         help_text="The user in charge of the project.",
     )
+    contact = models.ForeignKey(
+        "contact.Contact",
+        verbose_name="Contact",
+        related_name="projects",
+        null=True,
+        blank=True,
+        # A project outlives its contact: it only loses who it was for.
+        on_delete=models.SET_NULL,
+        help_text="The person or company the project is for.",
+    )
     status = models.CharField(
         "Status",
         max_length=16,
@@ -67,6 +78,24 @@ class Project(models.Model):
         "Active",
         default=True,
         help_text="Archived when inactive, along with what the project generated.",
+    )
+
+    # Virtual, read from what the project generated: each is a column of one row
+    # there (`Budget.total_planned_amount`, `Account.balance`), already kept in
+    # sync by its own writes. Storing it here would copy it, and recompute every
+    # project on each movement of its account. Null when the project generated
+    # none: no budget is not a budget planning nothing.
+    total_planned_amount = ComputedField(
+        "Total Planned Amount",
+        output_field=amount_field(),
+        prefetch_method="prefetch_total_planned_amount",
+        help_text="What the budget of the project plans; null without a budget.",
+    )
+    total_practical_amount = ComputedField(
+        "Total Practical Amount",
+        output_field=amount_field(),
+        prefetch_method="prefetch_total_practical_amount",
+        help_text="The balance of the account of the project; null without an account.",
     )
 
     create_date = models.DateTimeField("Create Date", auto_now_add=True)
@@ -102,3 +131,20 @@ class Project(models.Model):
 
     def __str__(self):
         return f"[{self.code}] {self.name}"
+
+    # Computed fields
+
+    @classmethod
+    def prefetch_total_planned_amount(cls, instances):
+        # One query whatever the number of projects; a project with no budget
+        # is missing, which reads as None.
+        return dict(
+            Budget.objects.filter(project__in=[i.pk for i in instances])
+            .values_list("project_id", "total_planned_amount")
+        )
+
+    @classmethod
+    def prefetch_total_practical_amount(cls, instances):
+        return dict(
+            Account.objects.filter(project__in=[i.pk for i in instances]).values_list("project_id", "balance")
+        )

@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
 from parameterized import parameterized
 
-from account.models import Account
+from account.models import Account, Budget
 from project.models import Project
 
 OCT_1 = datetime(2026, 10, 1, tzinfo=timezone.utc)
@@ -76,3 +77,26 @@ class TestProjectModel(TestCase):
 
         self.project.refresh_from_db()
         self.assertGreater(self.project.update_date, update_date)
+
+    # ------------------------------------------
+    # Virtual computed fields
+    # ------------------------------------------
+
+    def test_totals_read_the_budget_and_the_account(self):
+        account = Account.objects.create(code="RING", name="Quest of the Ring", project=self.project)
+        Account.objects.filter(pk=account.pk).update(total_credit=Decimal("10.00"), total_debit=Decimal("-2.50"))
+        Budget.objects.create(name="Quest of the Ring", account=account, project=self.project)
+        Budget.objects.filter(project=self.project).update(total_planned_amount=Decimal("-40.00"))
+        other = Project.objects.create(code="GONDOR", name="Siege of Gondor")
+
+        # One read per total, whatever the number of projects.
+        with self.assertNumQueries(3):
+            projects = {
+                project.pk: (project.total_planned_amount, project.total_practical_amount)
+                for project in Project.objects.with_computed("total_planned_amount", "total_practical_amount")
+            }
+
+        self.assertEqual(
+            projects,
+            {self.project.pk: (Decimal("-40.00"), Decimal("7.50")), other.pk: (None, None)},
+        )

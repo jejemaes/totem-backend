@@ -10,6 +10,7 @@ from ulid import ULID
 from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from user.schemas import UserDisplayNameSchema
+from contact.schemas import ContactDisplayNameSchema
 from account.models import Account, Budget
 from document.models import DocumentFolder
 from project.models import Project
@@ -56,6 +57,7 @@ class ProjectDocumentFolderSchema(ModelSchema):
 
 class ProjectSchema(ModelSchema):
     user: Optional[UserDisplayNameSchema] = None
+    contact: Optional[ContactDisplayNameSchema] = None
     # The reverse side of `Account.project`, so declared here rather than in
     # `Meta.fields`, which only takes the fields of the model. Rendered whoever
     # reads the project, account scopes or not: its name is the project's
@@ -74,11 +76,14 @@ class ProjectSchema(ModelSchema):
             "code",
             "name",
             "user",
+            "contact",
             "status",
             "date_start",
             "date_end",
             "note",
             "active",
+            "total_planned_amount",
+            "total_practical_amount",
             "create_date",
             "update_date",
         ]
@@ -88,8 +93,8 @@ class ProjectSchema(ModelSchema):
 class ProjectCreateSchema(ModelSchema):
     class Meta:
         model = Project
-        fields = ["code", "name", "user", "note"]
-        optional_fields = ["user", "note"]
+        fields = ["code", "name", "user", "contact", "note"]
+        optional_fields = ["user", "contact", "note"]
 
 
 class ProjectGenerateSchema(ProjectCreateSchema):
@@ -124,7 +129,7 @@ class ProjectGenerateSchema(ProjectCreateSchema):
 class ProjectUpdateSchema(ModelSchema):
     class Meta:
         model = Project
-        fields = ["code", "name", "user", "status", "note"]
+        fields = ["code", "name", "user", "contact", "status", "note"]
         optional_fields = "__all__"
 
 
@@ -133,7 +138,8 @@ class ProjectUpdateSchema(ModelSchema):
 # the project generated. No `status` in the create schema: a project starts
 # created. No dates in either: they are stamped when the status moves (see
 # `ProjectService`). No `option_*` in the update schema: the options are chosen
-# once, when the project is generated.
+# once, when the project is generated. Nor the totals in either: read from the
+# budget and the account.
 
 # ----------------------------------------------------
 # Filters Schemas
@@ -166,6 +172,13 @@ class ProjectFilterSchema(FilterSchema):
         title="Responsible",
         description="Comma-separated identifiers of the users in charge, `null` for "
         "the projects with none.",
+    )
+    contact: MultiValue(ULID) = Field(
+        None,
+        q="contact__id",
+        title="Contact",
+        description="Comma-separated identifiers of the contacts, `null` for the "
+        "projects with none.",
     )
     active: Optional[bool] = Field(
         None,
