@@ -59,6 +59,13 @@ def model_prepare_fetch_fields(model: Model, field_lookups: t.Dict[str, t.Dict[s
 
             if prefetch_current_field:
                 related_only_fields, related_prefetch = model_prepare_fetch_fields(related_model, fval)
+                # The reverse side of a relation (`Project.account` of
+                # `Account.project`): django matches each prefetched row to its
+                # instance through the foreign key column of the related model,
+                # which no sub-field names. Deferred, it would be loaded by one
+                # query per related row.
+                if related_only_fields and not field.concrete and (field.one_to_one or field.one_to_many):
+                    related_only_fields.add(field.field.name)
                 qs = related_model.objects.all()
                 if related_only_fields:
                     qs = qs.only(*related_only_fields)
