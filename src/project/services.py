@@ -1,9 +1,12 @@
 from asgiref.sync import sync_to_async
+from django.db.models import Case, F, Q, Value, When
+from django.utils import timezone
 from ninja import FilterSchema
 
 from core.services import CreateMixin, ReadMixin, ServiceBase, UpdateMixin
 from core.services.exceptions import ServiceValidationError, ServiceValidationMultiError
 from account.services import AccountService
+from project.choices import PROJECT_STATUS_TRANSITIONS, ProjectStatus
 from project.models import Project
 from project.schemas import ProjectCreateSchema, ProjectGenerateSchema, ProjectUpdateSchema
 
@@ -31,6 +34,11 @@ class ProjectService(
     No `DeleteMixin`: a project is archived, never deleted (`toggle_archive`).
     Nor is `active` in the update schema: the archiving is an operation of its
     own, over a selection of projects.
+
+    A project is created `created`. Its status moves forward only, or from
+    finished back to created (`PROJECT_STATUS_TRANSITIONS`), and stamps the
+    dates no client writes: moving to running stamps `date_start`, to finished
+    `date_end`, and back to created clears both (`_update`).
     """
 
     async def _default_values(self, fields=None):
@@ -42,17 +50,14 @@ class ProjectService(
         return values
 
     def validate_data(self, data, instance):
-        # Also the `project_dates_order` constraint, which names no field. Checked
-        # when either date changes, the other one read from the record.
-        if "date_start" in data or "date_end" in data:
-            def value(name):
-                if name in data:
-                    return data[name]
-                return getattr(instance, name) if instance is not None else None
-
-            date_start, date_end = value("date_start"), value("date_end")
-            if date_start is not None and date_end is not None and date_end < date_start:
-                raise self.ValidationError("The end date cannot be before the start date.", key="date_end")
+        # Staying in a status is no move: a client sending back the record it
+        # read, unchanged, is not refused.
+        if "status" in data and instance is not None:
+            current, status = instance.status, data["status"]
+            if status != current and status not in PROJECT_STATUS_TRANSITIONS[current]:
+                raise self.ValidationError(
+                    f"A project cannot go from {current} to {status}.", key="status"
+                )
 
     # Generate
 
@@ -80,6 +85,28 @@ class ProjectService(
         return instances
 
     # Update
+
+    def _update(self, scoped_queryset, filters, internal_values):
+        """The update, plus the dates a change of status stamps.
+
+        Written in the same UPDATE, as expressions of the row rather than
+        values: an update writes the same values on every record it selects,
+        while a record already in the status keeps its date -- in SQL, `status`
+        is read before the write. Here rather than in a postprocess, which would
+        no longer know which records moved.
+        """
+        if "status" in internal_values:
+            internal_values = {**internal_values, **self._status_dates(internal_values["status"])}
+        return super()._update(scoped_queryset, filters, internal_values)
+
+    @staticmethod
+    def _status_dates(status):
+        """The values of the dates written along with a move to `status`."""
+        if status == ProjectStatus.CREATED:
+            # Only ever reached from finished, or from created itself: both dates go.
+            return {"date_start": None, "date_end": None}
+        field = "date_start" if status == ProjectStatus.RUNNING else "date_end"
+        return {field: Case(When(~Q(status=status), then=Value(timezone.now())), default=F(field))}
 
     def _update_postprocess(self, queryset, update_values):
         self.env.get(AccountService)._sync_from_projects(

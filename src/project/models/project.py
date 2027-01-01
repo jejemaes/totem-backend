@@ -5,6 +5,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from core.orm.fields import HtmlField, ULIDField
+from project.choices import ProjectStatus
 
 # The code of a project becomes the code of its account: the same format, so
 # generating the account never fails on a code the project accepted.
@@ -48,8 +49,19 @@ class Project(models.Model):
         on_delete=models.SET_NULL,
         help_text="The user in charge of the project.",
     )
-    date_start = models.DateField("Start Date", null=True, blank=True)
-    date_end = models.DateField("End Date", null=True, blank=True)
+    status = models.CharField(
+        "Status",
+        max_length=16,
+        choices=ProjectStatus.choices,
+        default=ProjectStatus.CREATED,
+        help_text="Moves forward only, or from finished back to created; stamps the dates.",
+    )
+    # Stamped by `ProjectService` when the status moves, and written by no
+    # client: when the project started running, and when it finished.
+    date_start = models.DateTimeField(
+        "Start Date", null=True, blank=True, help_text="When the project started running."
+    )
+    date_end = models.DateTimeField("End Date", null=True, blank=True, help_text="When the project finished.")
     note = HtmlField("Note", null=True, blank=True)
     active = models.BooleanField(
         "Active",

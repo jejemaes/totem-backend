@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import datetime, timezone
 
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
@@ -7,6 +7,9 @@ from parameterized import parameterized
 
 from account.models import Account
 from project.models import Project
+
+OCT_1 = datetime(2026, 10, 1, tzinfo=timezone.utc)
+OCT_2 = datetime(2026, 10, 2, tzinfo=timezone.utc)
 
 
 class TestProjectModel(TestCase):
@@ -33,11 +36,11 @@ class TestProjectModel(TestCase):
 
     @parameterized.expand(
         [
-            ("the same day", date(2026, 10, 1), date(2026, 10, 1), True),
-            ("after", date(2026, 10, 1), date(2026, 10, 2), True),
-            ("no start", None, date(2026, 10, 1), True),
-            ("no end", date(2026, 10, 1), None, True),
-            ("before", date(2026, 10, 2), date(2026, 10, 1), False),
+            ("the same moment", OCT_1, OCT_1, True),
+            ("after", OCT_1, OCT_2, True),
+            ("no start", None, OCT_1, True),
+            ("no end", OCT_1, None, True),
+            ("before", OCT_2, OCT_1, False),
         ]
     )
     def test_dates_order(self, label, date_start, date_end, valid):
@@ -49,6 +52,9 @@ class TestProjectModel(TestCase):
         else:
             with self.assertRaises(IntegrityError), transaction.atomic():
                 create()
+
+    def test_status_defaults_to_created(self):
+        self.assertEqual((self.project.status, self.project.date_start, self.project.date_end), ("created", None, None))
 
     def test_project_with_account_is_protected(self):
         # Archived, never deleted: the account says so should one try.

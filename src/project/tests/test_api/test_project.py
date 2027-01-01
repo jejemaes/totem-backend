@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from django.db.models import F
 from django.test import TestCase
 from django.utils.dateparse import parse_datetime
@@ -24,6 +26,12 @@ from .common import (
 
 PROJECT_ID4 = "01JR0000000000000000000099"  # matches no project
 
+# The moment frozen for the whole class, which a move of status stamps.
+NOW = datetime(2026, 10, 15, 11, 12, 13, tzinfo=timezone.utc)
+RING_START = datetime(2026, 9, 23, 8, 0, tzinfo=timezone.utc)
+MORIA_START = datetime(2026, 1, 10, 8, 0, tzinfo=timezone.utc)
+MORIA_END = datetime(2026, 2, 20, 17, 30, tzinfo=timezone.utc)
+
 ALL_PROJECT_IDS = [PROJECT_ID1, PROJECT_ID2, PROJECT_ID3]
 
 PROJECT_FIELDS = [
@@ -31,6 +39,7 @@ PROJECT_FIELDS = [
     "code",
     "name",
     "user",
+    "status",
     "date_start",
     "date_end",
     "note",
@@ -63,8 +72,6 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             "code": "RING-2",
             "name": "Return of the King",
             "user": USER_ID2,
-            "date_start": "2026-10-01",
-            "date_end": "2027-10-01",
             "note": "<p>There and back again</p>",
         }
 
@@ -115,10 +122,13 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ({"active": False}, [PROJECT_ID3]),
             ({"has_account": True}, [PROJECT_ID1, PROJECT_ID3]),
             ({"has_account": False}, [PROJECT_ID2]),
-            ({"date_start_from": "2026-09-23"}, [PROJECT_ID1]),
-            ({"date_start_to": "2026-09-22"}, []),
-            ({"date_end_from": "2027-03-26"}, []),
-            ({"date_end_to": "2027-03-25"}, [PROJECT_ID1]),
+            ({"status": "running"}, [PROJECT_ID1]),
+            ({"status": "created,finished"}, [PROJECT_ID2, PROJECT_ID3]),
+            # Moments, bounds included; a project not yet stamped matches no bound.
+            ({"date_start_from": "2026-09-23T08:00:00Z"}, [PROJECT_ID1]),
+            ({"date_start_to": "2026-09-23T07:59:59Z"}, [PROJECT_ID3]),
+            ({"date_end_from": "2026-02-20T17:30:01Z"}, []),
+            ({"date_end_to": "2026-02-20T17:30:00Z"}, [PROJECT_ID3]),
         ]
     )
     def test_list_filters(self, filters, expected_pks):
@@ -151,6 +161,7 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         [
             ([], ["code", "id"]),  # default
             (["-name"], ["-name", "id"]),
+            (["status"], ["status", "id"]),
             (["date_start"], ["date_start", "id"]),
             (["-date_end"], ["-date_end", "id"]),
             (["active"], ["active", "id"]),
@@ -405,8 +416,8 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
             ({"name": "Bag End"}, 422, "__all__"),
             ({"user": None}, 200, None),
             ({"user": "frodon"}, 422, "user"),
-            ({"date_end": "2026-09-22"}, 422, "date_end"),  # before the start
-            ({"date_start": None, "date_end": "2026-01-01"}, 200, None),
+            ({"status": None}, 422, "status"),
+            ({"status": "paused"}, 422, "status"),
             ({"note": "<script>alert('Sauron')</script>"}, 422, "note"),
             ({"note": None}, 200, None),
         ]
@@ -448,6 +459,46 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         self.assertEqual(
             Account.objects.filter(pk=ACCOUNT_MORIA_ID).values_list("name", "active").get(), ("Khazad-dum", False)
         )
+
+    @parameterized.expand(
+        [
+            # Forward: the date of the new status stamped, the other one kept.
+            ("created to running", PROJECT_ID2, "running", 200, (NOW, None)),
+            ("created to finished", PROJECT_ID2, "finished", 200, (None, NOW)),
+            ("running to finished", PROJECT_ID1, "finished", 200, (RING_START, NOW)),
+            # Back to created: started over, both dates cleared.
+            ("finished to created", PROJECT_ID3, "created", 200, (None, None)),
+            # Staying is no move: the date is not stamped again.
+            ("running to running", PROJECT_ID1, "running", 200, (RING_START, None)),
+            ("finished to finished", PROJECT_ID3, "finished", 200, (MORIA_START, MORIA_END)),
+            # Backward otherwise: refused, nothing written.
+            ("running to created", PROJECT_ID1, "created", 422, (RING_START, None)),
+            ("finished to running", PROJECT_ID3, "running", 422, (MORIA_START, MORIA_END)),
+        ]
+    )
+    def test_update_status(self, label, pk, status, status_code, dates):
+        status_before = Project.objects.get(pk=pk).status
+
+        response = self.do_request("PATCH", f"{self.url}{pk}/", data={"status": status})
+
+        self.assertEqual(response.status_code, status_code)
+        project = Project.objects.get(pk=pk)
+        self.assertEqual(project.status, status if status_code == 200 else status_before)
+        self.assertEqual((project.date_start, project.date_end), dates)
+        if status_code == 200:
+            self.assert_api_format(response.json(), project)
+        else:
+            self.assertEqual([detail["loc"][-1] for detail in response.json()["detail"]], ["status"])
+
+    def test_update_ignores_the_dates(self):
+        # Stamped by the status only.
+        response = self.do_request(
+            "PATCH", self.url_detail, data={"date_start": "2020-01-01T00:00:00Z", "date_end": "2020-02-01T00:00:00Z"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        project = Project.objects.get(pk=PROJECT_ID1)
+        self.assertEqual((project.date_start, project.date_end), (RING_START, None))
 
     def test_update_ignores_the_activity(self):
         # Archived through `toggle-archive` only.
@@ -549,10 +600,12 @@ class ProjectAPITest(CommonTestMixin, APITestCaseMixin, TestCase):
         for name in ("code", "name", "note", "active"):
             if name in fields:
                 self.assertEqual(api_data[name], getattr(obj, name))
+        if "status" in fields:
+            self.assertEqual(api_data["status"], obj.status)
         for name in ("date_start", "date_end"):
             if name in fields:
                 value = getattr(obj, name)
-                self.assertEqual(api_data[name], value.isoformat() if value else None)
+                self.assertEqual(parse_datetime(api_data[name]) if api_data[name] else None, value)
         if "user" in fields:
             self.assertEqual(
                 api_data["user"], {"id": str(obj.user.pk), "login": obj.user.username} if obj.user else None

@@ -52,7 +52,7 @@ class ProjectController(
 
     list_response_schema: Schema = List[ProjectSchema]
     list_filter_schema: FilterSchema = ProjectFilterSchema
-    list_ordering_fields = ["code", "name", "date_start", "date_end", "active", "create_date"]
+    list_ordering_fields = ["code", "name", "status", "date_start", "date_end", "active", "create_date"]
     list_ordering_default_fields = ["code"]
 
     retrieve_response_schema: Schema = ProjectSchema
