@@ -6,6 +6,7 @@ from ninja import FilterSchema
 from core.services import CreateMixin, ReadMixin, ServiceBase, UpdateMixin
 from core.services.exceptions import ServiceValidationError, ServiceValidationMultiError
 from account.services import AccountService, BudgetService
+from document.services import DocumentFolderService
 from project.choices import PROJECT_STATUS_TRANSITIONS, ProjectStatus
 from project.models import Project
 from project.schemas import ProjectCreateSchema, ProjectGenerateSchema, ProjectUpdateSchema
@@ -20,8 +21,9 @@ class ProjectService(
     UpdateMixin[ProjectUpdateSchema],
     ServiceBase[Project],
 ):
-    """A project and what it generates: for now its account, and the budget of
-    that account -- which needs the account, so is generated with it only.
+    """A project and what it generates: a folder for its documents, an account,
+    and the budget of that account -- which needs the account, so is generated
+    with it only.
 
     `create` makes a bare project, for the other services, the admin and the
     tests; the API exposes `generate` only, which also makes what the options of
@@ -84,13 +86,17 @@ class ProjectService(
                 code="invalid_data",
             )
         service = self.with_context(
-            **{GENERATE_OPTIONS: {"account": data.option_account, "budget": data.option_budget}}
+            **{GENERATE_OPTIONS: {
+                "document": data.option_document, "account": data.option_account, "budget": data.option_budget,
+            }}
         )
         [project] = await service.create([data])
         return project
 
     def _create_postprocess(self, instances):
         options = self.context.get(GENERATE_OPTIONS) or {}
+        if options.get("document"):
+            self.env.get(DocumentFolderService)._create_for_projects(instances)
         if options.get("account"):
             accounts = self.env.get(AccountService)._create_for_projects(instances)
             if options.get("budget"):
@@ -125,6 +131,7 @@ class ProjectService(
         pks = list(queryset.values_list("pk", flat=True))
         self.env.get(AccountService)._sync_from_projects(pks, update_values)
         self.env.get(BudgetService)._sync_from_projects(pks, update_values)
+        self.env.get(DocumentFolderService)._sync_from_projects(pks, update_values)
 
     # Archive
 

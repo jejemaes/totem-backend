@@ -11,6 +11,7 @@ from core.api.filters import FilterSchema, MultiValue
 from core.schemas import ModelSchema
 from user.schemas import UserDisplayNameSchema
 from account.models import Account, Budget
+from document.models import DocumentFolder
 from project.models import Project
 
 # ----------------------------------------------------
@@ -43,6 +44,16 @@ class ProjectBudgetSchema(ModelSchema):
         fields = ["id", "name"]
 
 
+class ProjectDocumentFolderSchema(ModelSchema):
+    """What `ProjectSchema.document_folder` serializes to:
+    `DocumentFolderDisplayNameSchema`, declared again here for the reason
+    `ProjectAccountSchema` is."""
+
+    class Meta:
+        model = DocumentFolder
+        fields = ["id", "name"]
+
+
 class ProjectSchema(ModelSchema):
     user: Optional[UserDisplayNameSchema] = None
     # The reverse side of `Account.project`, so declared here rather than in
@@ -53,6 +64,8 @@ class ProjectSchema(ModelSchema):
     account: Optional[ProjectAccountSchema] = None
     # The reverse side of `Budget.project`, rendered as the account is.
     budget: Optional[ProjectBudgetSchema] = None
+    # The reverse side of `DocumentFolder.project`, rendered as the account is.
+    document_folder: Optional[ProjectDocumentFolderSchema] = None
 
     class Meta:
         model = Project
@@ -84,12 +97,17 @@ class ProjectGenerateSchema(ProjectCreateSchema):
     generates along, chosen once and for good.
 
     An unknown key is refused rather than ignored, as the other bodies do: an
-    option not implemented yet (`option_document`) would otherwise answer 201
+    option not implemented yet (`option_task`) would otherwise answer 201
     for a project that generated nothing of it.
     """
 
     model_config = ConfigDict(extra="forbid")
 
+    option_document: bool = Field(
+        False,
+        title="Documents",
+        description="Generate a folder, at the top, collecting the documents of the project.",
+    )
     option_account: bool = Field(
         False,
         title="Account",
@@ -189,6 +207,11 @@ class ProjectFilterSchema(FilterSchema):
         title="Has Account",
         description="Only the projects that generated an account, or only the others.",
     )
+    has_document_folder: Optional[bool] = Field(
+        None,
+        title="Has Document Folder",
+        description="Only the projects that generated a folder, or only the others.",
+    )
     has_budget: Optional[bool] = Field(
         None,
         title="Has Budget",
@@ -205,6 +228,11 @@ class ProjectFilterSchema(FilterSchema):
         if value is None:
             return Q()
         return Q(account__isnull=not value)
+
+    def filter_has_document_folder(self, value):
+        if value is None:
+            return Q()
+        return Q(document_folder__isnull=not value)
 
     def filter_has_budget(self, value):
         if value is None:
